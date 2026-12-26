@@ -1,0 +1,97 @@
+# regression_tick.tcyr -- the 35 Hz tick timer (src/tick.cyr), WAD-free.
+#
+# The clock and the sleep are the stdlib's since v0.37.1. What the game needs of
+# them: a tick is given 1/35 second and sleeps what is left of it, it is not over
+# before that, the count is right, and --lockstep does not sleep. The length and the
+# rest of a tick are plain numbers, checked without a clock. Times are checked against
+# the kernel's clock read here (clock_gettime(2), on agnos uptime_us#95), not against
+# the timer's own. A busy machine may be late, never early, so an upper bound here is
+# far off, or asks for one tick in a hundred that keeps it.
+
+include "lib/string.cyr"
+include "lib/alloc.cyr"
+include "lib/fmt.cyr"
+include "lib/syscalls.cyr"
+include "lib/assert.cyr"
+
+var lockstep_on = 0;     # framebuf.cyr's flag
+include "src/tick.cyr"
+
+fn kernel_ns(): i64 {
+    #ifdef CYRIUS_TARGET_AGNOS
+    return syscall(95) * 1000;
+    #endif
+    #ifndef CYRIUS_TARGET_AGNOS
+    var ts[16];
+    sys_clock_gettime(1, &ts);
+    return load64(&ts) * 1000000000 + load64(&ts + 8);
+    #endif
+}
+
+# Ticks whose frame computes for `work` ns before tick_wait: the length of the first
+# one under `enough` ns, or of the shortest of 100 when none is.
+fn shortest_tick(work, enough): i64 {
+    var best = 1 << 62;
+    for (var i = 0; i < 100 && best >= enough; i += 1) {
+        var t0 = kernel_ns();
+        tick_begin();
+        while (kernel_ns() - t0 < work) { }
+        tick_wait();
+        var took = kernel_ns() - t0;
+        if (took < best) { best = took; }
+    }
+    return best;
+}
+
+fn main() {
+    alloc_init();
+
+    test_group("before the clock starts");
+    assert_eq(tick_get_count(), 0, "no tick_init yet: count 0, no read through 0");
+    tick_init();
+    assert_eq(tick_get_count(), 0, "count 0 after tick_init");
+
+    test_group("the clock");
+    var a = kernel_ns();
+    var t = tick_get_time_ns();
+    var b = kernel_ns();
+    assert_eq(t >= a, 1, "not before the kernel's clock");
+    assert_eq(t <= b, 1, "not after the kernel's clock");
+
+    test_group("35 Hz");
+    var second = TICK_NS * 35;
+    assert_eq(second > 1000000000 - 35 && second <= 1000000000, 1, "35 ticks are one second, rounded down");
+    assert_eq(tick_remain_ns(0), 28571428, "a new tick has all of its 28.57 ms left");
+    assert_eq(tick_remain_ns(10000000), 18571428, "after 10 ms of work, 18.57 ms");
+    assert_eq(tick_remain_ns(28571427), 1, "to the last nanosecond");
+    assert_eq(tick_remain_ns(28571428), 0, "none at its end");
+    assert_eq(tick_remain_ns(3000000000), 0, "and none after an overrun");
+    var t0 = kernel_ns();
+    for (var i = 0; i < 7; i += 1) { tick_begin(); tick_wait(); }
+    var took = kernel_ns() - t0;
+    # agnos sleeps whole milliseconds, rounded down: 28 of each tick's 28.57.
+    var least = 199999000;
+    #ifdef CYRIUS_TARGET_AGNOS
+    least = 196000000;
+    #endif
+    assert_eq(took >= least, 1, "7 ticks last at least 0.2 s");
+    assert_eq(took < 5000000000, 1, "and do not hang");
+    assert_eq(tick_get_count(), 7, "7 ticks counted");
+
+    test_group("--lockstep does not sleep");
+    lockstep_on = 1;
+    t0 = kernel_ns();
+    for (var i = 0; i < 1000; i += 1) { tick_begin(); tick_wait(); }
+    took = kernel_ns() - t0;
+    assert_eq(took < 10000000000, 1, "1000 ticks in under 10 s (28.6 s with the sleep)");
+    assert_eq(tick_get_count(), 1007, "and each one counted");
+
+    test_group("the frame's work comes off the sleep");
+    lockstep_on = 0;
+    assert_eq(shortest_tick(20000000, 32000000) < 32000000, 1, "20 ms of work and the wait: under 32 ms");
+
+    return assert_summary();
+}
+
+var r = main();
+syscall(SYS_EXIT, r);

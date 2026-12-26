@@ -1,6 +1,6 @@
 # doom.tcyr -- cyrius-doom test suite
 # Run: cyrius test tests/doom.tcyr
-#   or: cat tests/doom.tcyr | cc2 > build/test && chmod +x build/test && ./build/test wad/DOOM1.WAD
+#   or: cyrius build tests/doom.tcyr build/test_doom && ./build/test_doom wad/DOOM1.WAD   (all groups)
 
 include "lib/string.cyr"
 include "lib/alloc.cyr"
@@ -69,6 +69,22 @@ fn ls_fmt_is(v, want): i64 {
         if (load8(ls_buf + i) != load8(want + i)) { return 0; }
     }
     return 1;
+}
+
+# A patch post must stop at every edge of the screen. scr_area is 256 guard rows,
+# the 200 screen rows and 256 guard rows, all 0 before the draw. The patch is one
+# pixel wide on the screen, at column x, from row y0 down, with rows 1, 2, .. 250.
+# Returns how many bytes of the whole area are not what that leaves.
+fn patch_edge_bad(scr_area, x, y0): i64 {
+    var bad = 0;
+    for (var y = 0 - 256; y < 456; y += 1) {
+        for (var i = 0; i < SCREEN_WIDTH; i += 1) {
+            var want = 0;
+            if (i == x && y >= 0 && y < 200 && y >= y0 && y < y0 + 250) { want = y - y0 + 1; }
+            if (load8(scr_area + (y + 256) * SCREEN_WIDTH + i) != want) { bad += 1; }
+        }
+    }
+    return bad;
 }
 fn sound_shotgun(): i64 { return 0; }
 fn sound_plasma(): i64 { return 0; }
@@ -1619,6 +1635,136 @@ fn main() {
     assert_eq(load64(key_state + KEY_UP * 8), 1, "ESC O A is the up arrow too");
     store64(key_state + KEY_UP * 8, 0);
     assert_eq(input_quit, 0, "no sequence here quit");
+
+    # ============================================================
+    test_group("v0.37.1: input_wait tells data from a hang-up");
+    # ============================================================
+    var iw[8];                                         # int fds[2]
+    assert_eq(sys_pipe(&iw), 0, "a pipe to wait on");
+    var iw_rd = load32(&iw); var iw_wr = load32(&iw + 4);
+    assert_eq(input_wait(iw_rd, 0), 0, "nothing written: 0, and no waiting");
+    var iw_ts[16];                                     # struct timespec
+    sys_clock_gettime(1, &iw_ts);
+    var iw_t0 = load64(&iw_ts) * 1000000000 + load64(&iw_ts + 8);
+    var iw_none = input_wait(iw_rd, 30);
+    sys_clock_gettime(1, &iw_ts);
+    var iw_took = load64(&iw_ts) * 1000000000 + load64(&iw_ts + 8) - iw_t0;
+    assert_eq(iw_none == 0 && iw_took >= 30000000, 1, "nothing written for 30 ms: 0, and not sooner");
+    sys_write(iw_wr, "k", 1);
+    assert_eq(input_wait(iw_rd, 0 - 1), POLL_IN, "a byte is there: POLL_IN");
+    sys_close(iw_wr);
+    assert_eq(input_wait(iw_rd, 0 - 1), POLL_IN + POLL_HUP, "the writer left it behind: both bits");
+    sys_read(iw_rd, &iw, 8);
+    assert_eq(input_wait(iw_rd, 0 - 1), POLL_HUP, "read, and nobody writes: the hang-up alone");
+    sys_close(iw_rd);
+    assert_eq(input_wait(iw_rd, 0 - 1) & POLL_IN, 0, "a closed fd is not input");
+    # With no fds allowed at all, poll itself fails (EINVAL).
+    var iw_lim[16];
+    sys_getrlimit(7, &iw_lim);                         # RLIMIT_NOFILE: soft, hard
+    var iw_soft = load64(&iw_lim);
+    store64(&iw_lim, 0);
+    syscall(160, 7, &iw_lim);                          # setrlimit: the stdlib has no name for it
+    var iw_err = input_wait(0, 0);
+    store64(&iw_lim, iw_soft);
+    syscall(160, 7, &iw_lim);
+    assert_eq(iw_err, 0 - 22, "a failed poll is -errno, not an event");
+
+    # ============================================================
+    test_group("v0.37.1: a new plane is clean, a wall column keeps its gaps");
+    # ============================================================
+    render_init_planes();
+    memset(plane_pool, 7, 2 * PLANE_ENTRY_SIZE);       # a used pool
+    var npl = plane_new(64 << 16, 3, 5);
+    var npl_top = 0;
+    var npl_bot = 0;
+    for (var npx = 0; npx < SCREEN_WIDTH; npx += 1) {
+        if (load8(npl + PLANE_TOP_OFF + npx) == 255) { npl_top += 1; }
+        if (load8(npl + PLANE_BOT_OFF + npx) == 0) { npl_bot += 1; }
+    }
+    assert_eq(npl_top, 320, "every column of a new plane starts empty");
+    assert_eq(npl_bot, 320, "every bottom of a new plane starts at 0");
+    assert_eq(load64(npl + 32), 0 - 1, "clearing the columns leaves the header");
+    assert_eq(load8(plane_pool + PLANE_ENTRY_SIZE), 7, "and the next plane alone");
+    render_init_planes();
+
+    # One texture 1 wide and 8 tall: rows hold 10..17, rows 2 and 5 are gaps, and the
+    # COLORMAP adds 100. Starting one texel above the top at half a texel a row, the
+    # screen rows read texels 7 7 0 0 1 1 (2 2) 3 3 4 4 (5 5) 6 6 7 7 0 0.
+    var wc_table = tex_table; var wc_count = tex_count;
+    var wc_data = tex_comp_data; var wc_mask = tex_comp_mask;
+    var wc_map = colormap;
+    tex_table = alloc(TEX_ENTRY_SIZE);
+    store64(tex_table + 8, 1);
+    store64(tex_table + 16, 8);
+    tex_count = 1;
+    tex_comp_data = alloc(8);
+    tex_comp_mask = alloc(8);
+    store64(tex_comp_data, alloc(8));
+    store64(tex_comp_mask, alloc(8));
+    for (var wct = 0; wct < 8; wct += 1) {
+        store8(load64(tex_comp_data) + wct, 10 + wct);
+        store8(load64(tex_comp_mask) + wct, 1);
+    }
+    store8(load64(tex_comp_mask) + 2, 0);
+    store8(load64(tex_comp_mask) + 5, 0);
+    colormap = alloc(32 * 256);
+    for (var wcc = 0; wcc < 32 * 256; wcc += 1) { store8(colormap + wcc, (wcc + 100) & 255); }
+    framebuf_init();
+    framebuf_clear(1);
+    render_draw_tex_column(40, 50, 69, 0, 0, 0 - 65536, 32768, 0);
+    var wc_want = alloc(24);
+    memcpy(wc_want, "uunnoo__qqrr__ttuunn", 20);       # 110 'n' .. 117 'u'
+    var wc_bad = 0;
+    for (var wcy = 0; wcy < 20; wcy += 1) {
+        var wc_px = framebuf_get_pixel(40, 50 + wcy);
+        var wc_exp = load8(wc_want + wcy);
+        if (wc_exp == 95) { wc_exp = 1; }              # '_': the pixel behind shows
+        if (wc_px != wc_exp) { wc_bad += 1; }
+    }
+    assert_eq(wc_bad, 0, "texels wrap, are shaded, and gaps show what is behind");
+    assert_eq(framebuf_get_pixel(40, 49), 1, "nothing above the column");
+    assert_eq(framebuf_get_pixel(40, 70), 1, "nothing below it");
+    assert_eq(framebuf_get_pixel(41, 60), 1, "nothing beside it");
+    tex_table = wc_table; tex_count = wc_count;
+    tex_comp_data = wc_data; tex_comp_mask = wc_mask;
+    colormap = wc_map;
+
+    # ============================================================
+    test_group("v0.37.1: a patch never writes outside the screen");
+    # ============================================================
+    # Two columns share one post of 250 rows. Each draw hangs over two edges: right
+    # and bottom, or left and top. Once by the status bar's decoder, once by the gun's.
+    var pe_patch = alloc(272);
+    memset(pe_patch, 0, 272);
+    store8(pe_patch, 2);                               # width
+    store8(pe_patch + 2, 250);                         # height
+    store8(pe_patch + 8, 16);                          # both columns: the post at 16
+    store8(pe_patch + 12, 16);
+    store8(pe_patch + 17, 250);                        # row 0, 250 rows
+    for (var pep = 0; pep < 250; pep += 1) { store8(pe_patch + 19 + pep, pep + 1); }
+    store8(pe_patch + 270, 255);                       # end of the column
+    var pe_area = alloc(712 * SCREEN_WIDTH);
+    var pe_screen = screen_buf; var pe_map = colormap;
+    var pe_bx = weapon_bob_x; var pe_by = weapon_bob_y; var pe_lift = weapon_y_lift;
+    screen_buf = pe_area + 256 * SCREEN_WIDTH;
+    colormap = 0;                                      # no shading
+    memset(pe_area, 0, 712 * SCREEN_WIDTH);
+    st_draw_patch_shaded(pe_patch, 319, 100, 0, 271);
+    assert_eq(patch_edge_bad(pe_area, 319, 100), 0, "status patch over the right and bottom edges");
+    memset(pe_area, 0, 712 * SCREEN_WIDTH);
+    st_draw_patch_shaded(pe_patch, 0 - 1, 0 - 100, 0, 271);
+    assert_eq(patch_edge_bad(pe_area, 0, 0 - 100), 0, "status patch over the left and top edges");
+    weapon_y_lift = 0;                                 # the gun sits at (1, 16) plus the bob
+    weapon_bob_x = 318; weapon_bob_y = 84;
+    memset(pe_area, 0, 712 * SCREEN_WIDTH);
+    render_blit_psprite(pe_patch, 271, 0);
+    assert_eq(patch_edge_bad(pe_area, 319, 100), 0, "gun over the right and bottom edges");
+    weapon_bob_x = 0 - 2; weapon_bob_y = 0 - 116;
+    memset(pe_area, 0, 712 * SCREEN_WIDTH);
+    render_blit_psprite(pe_patch, 271, 0);
+    assert_eq(patch_edge_bad(pe_area, 0, 0 - 100), 0, "gun over the left and top edges");
+    screen_buf = pe_screen; colormap = pe_map;
+    weapon_bob_x = pe_bx; weapon_bob_y = pe_by; weapon_y_lift = pe_lift;
 
     # ============================================================
     # WAD tests require DOOM1.WAD — skip if not available
@@ -3298,4 +3444,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

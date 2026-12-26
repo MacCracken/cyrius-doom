@@ -50,10 +50,11 @@ enum LockstepConst {
     LS_LOS_RANGE = 2048;
 }
 
+#io
 fn ls_flush(): i64 {
     var off = 0;
     while (off < ls_len) {
-        var w = syscall(1, LS_FD, ls_buf + off, ls_len - off);
+        var w = sys_write(LS_FD, ls_buf + off, ls_len - off);
         if (w <= 0) { input_quit = 1; ls_len = 0; return 0 - 1; }
         off += w;
     }

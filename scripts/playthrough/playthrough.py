@@ -29,7 +29,8 @@ def main():
     ap.add_argument('wad')
     ap.add_argument('--map', default='E1M1')
     ap.add_argument('--until', default='finale', help='finale, or a map name: stop on reaching it')
-    ap.add_argument('--max-ticks', type=int, default=35 * 60 * 60)
+    ap.add_argument('--max-ticks', type=int, default=35 * 60 * 120,
+                    help='give up after this many tics (default: two hours of play; the episode takes about 70 minutes)')
     ap.add_argument('--max-deaths', type=int, default=6,
                     help='per map: a death restarts the map from a pistol start, as in play; one more ends the run')
     ap.add_argument('--out', default='build/playthrough')

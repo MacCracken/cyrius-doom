@@ -40,10 +40,6 @@ enum MixConst {
     MIX_RATE_22K    = 22050;  # the one off-rate that ships in shareware (DSITMBK)
     ERRNO_EPIPE     = 32;     # -EPIPE: ALSA underrun -> re-prepare
     ERRNO_ESTRPIPE  = 86;     # -ESTRPIPE: PCM suspended (e.g. laptop sleep) -> resume
-    F_SETFL         = 4;
-    F_GETFL         = 3;
-    FCNTL_NB        = 2048;   # O_NONBLOCK (Linux x86_64)
-    SYS_FCNTL       = 72;
     AUDIO_SCAN_CARDS = 4;     # scan cards 0..3 for a usable output
     AUDIO_SCAN_DEVS  = 8;     # scan devices 0..7 within a card (fallback pass)
     SFX_VOL_MAX     = 15;     # master SFX volume range 0..15 (DOOM convention)
@@ -233,10 +229,8 @@ fn audio_init(): i64 {
     audio_prepare(audio_dev);
 
     # Non-blocking writes: the per-tick mixer must never block the render loop.
-    # Same F_SETFL | O_NONBLOCK dance input.cyr uses on stdin.
-    var afd = audio_fd(audio_dev);
-    var fl = syscall(SYS_FCNTL, afd, F_GETFL, 0);
-    syscall(SYS_FCNTL, afd, F_SETFL, fl | FCNTL_NB);
+    # The same call input.cyr makes on stdin.
+    fd_set_nonblocking(audio_fd(audio_dev));
 
     sakshi_info("audio: ALSA playback", 20);
     return 0;
@@ -576,6 +570,7 @@ fn audio_mix_chunk(): i64 {
 #     of stale ring = echo. Instead, read snd_avail#69 (ground truth of what actually
 #     drained) and mix+push chunks until fill >= a deep, jitter-tolerant target. Each
 #     chunk buffers the SFX further ahead (correct), tracking the real DAC clock.
+#io
 fn audio_tick(): i64 {
     if (audio_dev == 0) { return 0; }
     if (audio_mix_buf == 0) { return 0; }

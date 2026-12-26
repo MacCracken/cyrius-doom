@@ -59,7 +59,7 @@ jobs:
           # thing the pin exists to prevent. See the same block in ci.yml.
           echo "CYRIUS_STRICT_PIN=1" >> $GITHUB_ENV
 
-      - name: Build (release — dead code NOPed via CYRIUS_DCE)
+      - name: Build (release — dead code removed via CYRIUS_DCE)
         env:
           CYRIUS_DCE: "1"
         run: |

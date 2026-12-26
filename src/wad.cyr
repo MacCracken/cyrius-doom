@@ -66,10 +66,12 @@ fn wad_dir_reserve(count): i64 {
 }
 
 # Little-endian readers
+#inline
 fn read_le16(buf): i64 {
     return load8(buf) | (load8(buf + 1) << 8);
 }
 
+#inline
 fn read_le32(buf): i64 {
     return load8(buf) | (load8(buf + 1) << 8) | (load8(buf + 2) << 16) | (load8(buf + 3) << 24);
 }
@@ -78,6 +80,7 @@ fn read_le32(buf): i64 {
 # ends: the 255 terminator, the end of the lump, or a post starting above the end of the
 # one before (`top_min`). Real posts never overlap (all 944 patch lumps in DOOM1.WAD),
 # and repeating rows is how a crafted patch burns a frame; this caps a column at 256 rows.
+#pure
 fn patch_post_len(post, pend, top_min): i64 {
     if (post + 1 >= pend) { return 0 - 1; }
     var top = load8(post);
@@ -89,9 +92,9 @@ fn patch_post_len(post, pend, top_min): i64 {
 }
 
 # Read `size` bytes at absolute file `offset` into `dst`. The one IO chokepoint
-# the WAD reader needs: agnos has no lseek (its syscall 8 is dup), so on agnos we
-# serve from the in-memory WAD (slurped in wad_open); on Linux we lseek(8)+read
-# the live fd. Returns bytes read.
+# the WAD reader needs: on agnos we serve from the in-memory WAD (slurped in
+# wad_open); on Linux we lseek + read the live fd. Returns bytes read.
+#io
 fn wad_pread(dst, offset, size): i64 {
     #ifdef CYRIUS_TARGET_AGNOS
     if (offset < 0) { return 0; }
@@ -99,7 +102,7 @@ fn wad_pread(dst, offset, size): i64 {
     memcpy(dst, wad_data + offset, size);
     return size;
     #endif
-    syscall(8, wad_fd, offset, 0);
+    sys_lseek(wad_fd, offset, 0);
     return file_read(wad_fd, dst, size);
 }
 

@@ -1,5 +1,5 @@
 # doom.bcyr -- cyrius-doom benchmarks (batch mode)
-# Run: cat benches/doom.bcyr | cc3 > build/bench && chmod +x build/bench && ./build/bench wad/DOOM1.WAD
+# Run: cyrius build benches/doom.bcyr build/bench && ./build/bench wad/DOOM1.WAD
 
 include "lib/string.cyr"
 include "lib/alloc.cyr"
@@ -305,4 +305,4 @@ fn main() {
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

@@ -4,13 +4,12 @@
 
 # stdlib deps resolved via cyrius.cyml [deps] — auto-included by build tool
 
-# bsp library (vendored from https://github.com/MacCracken/bsp @ 1.1.3).
+# bsp library (https://github.com/MacCracken/bsp; the tag is in cyrius.cyml
+# [deps.bsp], and `cyrius deps` copies its bundle to lib/bsp.cyr).
 # Included first: bsp provides `asr` (shared with src/fixed.cyr), plus the
-# `bsp_*` traversal primitives used by render/player/sprite. See
-# cyrius.cyml [deps.bsp]; the build tool resolves this to
-# ~/.cyrius/deps/bsp/1.1.3/dist/bsp.cyr via a symlink.
+# `bsp_*` traversal primitives used by render/player/sprite.
 include "lib/bsp.cyr"
-# vani — audio device I/O (vendored from https://github.com/MacCracken/vani @ 1.2.10).
+# vani — audio device I/O (vendored from https://github.com/MacCracken/vani @ 1.3.2).
 # Pulls the `core` profile (dist/vani-core.cyr, src/alsa.cyr only) — 22
 # `audio_*` symbols, the entire surface src/audio.cyr calls. The full
 # `vani_*` higher-level helpers (XRUN recovery, format negotiation,
@@ -34,7 +33,7 @@ include "src/platform/window.cyr"
 # API; setu_present.cyr = doom's setu shell. Both BEFORE framebuf.cyr / input.cyr, which
 # call doom_setu_*. Vendored (like bsp/vani-core) to keep setu's own deps off doom's
 # tree. Refresh: copy setu's dist/setu.cyr, byte for byte, on a setu release. (Provenance:
-# setu 0.9.1.)
+# setu 0.9.2.)
 #ifdef CYRIUS_TARGET_AGNOS
 include "vendor/setu.cyr"
 include "src/setu_present.cyr"
@@ -155,37 +154,10 @@ fn boot_init(wad_path): i64 {
     return Ok(0);
 }
 
-# Portable process exit: agnos exit is syscall 0; Linux is 60.
+# Portable process exit: SYS_EXIT is 0 on agnos and 60 on Linux.
 fn doom_exit(code): i64 {
-    #ifdef CYRIUS_TARGET_AGNOS
-    syscall(0, code);
-    #endif
-    #ifndef CYRIUS_TARGET_AGNOS
-    syscall(60, code);
-    #endif
+    syscall(SYS_EXIT, code);
     return 0;
-}
-
-# Parse a signed decimal from an argv string. The stdlib str_to_int does not
-# stop at the argument boundary here — "3008" followed by "-4256" came back as
-# 30084256 with the sign dropped — so map coordinates get their own parser.
-fn ai_parse_int(sp): i64 {
-    var i = 0;
-    var neg = 0;
-    if (load8(sp) == 45) { neg = 1; i = 1; }
-    var v = 0;
-    var any = 0;
-    while (1 == 1) {
-        var c = load8(sp + i);
-        if (c < 48) { i = i; break; }
-        if (c > 57) { i = i; break; }
-        v = v * 10 + (c - 48);
-        any = 1;
-        i += 1;
-    }
-    if (any == 0) { return 0; }
-    if (neg == 1) { return 0 - v; }
-    return v;
 }
 
 fn doom_main(): i64 {
@@ -198,7 +170,7 @@ fn doom_main(): i64 {
     # non-identity arena top (0x3FC00000); no warm-up needed.
     alloc_init();
     args_init();
-    sakshi_info("cyrius-doom v0.37.0", 19);
+    sakshi_info("cyrius-doom v0.37.1", 19);
 
     # WAD path: argv[1] on Linux. On agnos, agnsh `run /bin/doom` passes no argv
     # beyond the path, so default to /DOOM1.WAD (staged on the ext2 root).
@@ -262,7 +234,7 @@ fn doom_main(): i64 {
     # v0.37.0 --lockstep (src/lockstep.cyr): headless, silent, harness-paced. The
     # state record goes to fd 3, so refuse to start unless the harness opened it.
     if (lockstep_on == 1) {
-        if (syscall(72, 3, 1, 0) < 0) {           # fcntl(3, F_GETFD)
+        if (sys_fcntl(3, F_GETFD, 0) < 0) {
             sakshi_error("--lockstep: fd 3 is not open (the harness owns it)", 50);
             doom_exit(2);
         }
@@ -346,8 +318,8 @@ fn doom_main(): i64 {
         # only the idle sight cost is measured.
         if (streq(arg, "--ai-at") == 1) {
             if (ai + 2 < argc()) {
-                ai_at_x = ai_parse_int(argv(ai + 1));
-                ai_at_y = ai_parse_int(argv(ai + 2));
+                ai_at_x = atoi(argv(ai + 1));
+                ai_at_y = atoi(argv(ai + 2));
                 ai_at_set = 1;
             }
         }
@@ -531,9 +503,9 @@ fn doom_main(): i64 {
             view_x = player_x;
             view_y = player_y;
         }
-        syscall(1, 1, "AI probe at x=", 14); fmt_int(player_x >>> 16);
-        syscall(1, 1, " y=", 3); fmt_int(player_y >>> 16);
-        syscall(1, 1, "\n", 1);
+        sys_write(1, "AI probe at x=", 14); fmt_int(player_x >>> 16);
+        sys_write(1, " y=", 3); fmt_int(player_y >>> 16);
+        sys_write(1, "\n", 1);
         tick_init();
         for (var apt = 0; apt < ai_probe_n; apt += 1) {
             doors_tick();

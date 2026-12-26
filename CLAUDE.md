@@ -10,7 +10,7 @@
 
 - **Type**: Standalone game binary / kernel demo
 - **License**: GPL-3.0-only (clean-room implementation from documented specs)
-- **Language**: Cyrius (toolchain pinned in `cyrius.cyml [package].cyrius` — `cycc 6.1.29` at the time of writing; canonical pin is the file)
+- **Language**: Cyrius (toolchain pinned in `cyrius.cyml [package].cyrius`)
 - **Version**: `VERSION` at project root is the source of truth (referenced via `version = "${file:VERSION}"` in `cyrius.cyml`). Do not inline the number here.
 - **Genesis repo**: [agnosticos](https://github.com/MacCracken/agnosticos)
 - **Standards**: [First-Party Standards](https://github.com/MacCracken/agnosticos/blob/main/docs/development/planning/first-party-standards.md) · [First-Party Documentation](https://github.com/MacCracken/agnosticos/blob/main/docs/development/planning/first-party-documentation.md)
@@ -38,7 +38,7 @@ Project was scaffolded manually; subsequent modernization passes match the patra
 # Build (requires the toolchain pinned in cyrius.cyml)
 cyrius build src/main.cyr build/doom
 
-# Release build: NOPs dead functions in-place (used by release.yml)
+# Release build: removes dead functions (used by release.yml)
 CYRIUS_DCE=1 cyrius build src/main.cyr build/doom
 
 # Run (requires DOOM1.WAD — see scripts/get-wad.sh)
@@ -84,7 +84,7 @@ src/
   sprite.cyr      — thing sprites: distance sort, scale, clip to walls, sector lighting
   input.cyr       — terminal raw mode, WASD + arrows, bitmask action flags
   player.cyr      — movement, wall sliding collision, step height, ceiling check
-  tick.cyr        — 35Hz timer via clock_gettime + nanosleep
+  tick.cyr        — 35Hz timer on the stdlib clock and sleep
   things.cyr      — monster AI state machine, item pickups, damage
   status.cyr      — HUD: bitmap font, health/ammo/armor/face/keys
   sound.cyr       — PC speaker tone queue via ioctl
@@ -193,7 +193,7 @@ Dep pins (bsp / vani versions) and module/lib counts live in [`state.md`](docs/d
    `regression_asr.tcyr` sat red for two weeks after 0.33.6 (CI never ran it); CI globs the
    directory as of 0.34.5. Live counts are in [`state.md`](docs/development/state.md), not here.
 2. Bench baseline — `bench-history.sh`; compare against prior closeout.
-3. Dead-code audit — `CYRIUS_DCE=1` build; record NOP-sled size in CHANGELOG.
+3. Dead-code audit — `CYRIUS_DCE=1` build; record the removed size in CHANGELOG.
 4. Refactor pass — consolidate the minor's additions where parallel codepaths accreted.
 5. Code review pass — walk diffs end-to-end for missed guards, ABI leaks, off-by-ones, silently-ignored errors.
 6. Cleanup sweep — stale comments, dead branches, unused includes.
@@ -223,7 +223,11 @@ Dep pins (bsp / vani versions) and module/lib counts live in [`state.md`](docs/d
 - **35 Hz game tick** — matches original DOOM timing.
 - **320×200 palette-indexed** — 256 colors from WAD PLAYPAL lump.
 - **Multi-return tuples** — `var tx, ty = render_transform_vertex(wx, wy);` — supported since Cyrius 3.7.2.
-- **Switch / case** — case labels require literal integers, not enum identifiers.
+- **Switch / case** — case labels are integers or enum names.
+- **Warnings fail CI** — both CI builds stop on a compiler warning. `#inline` (small bodies only: 6
+  parameters, 64 tokens) is for the per-pixel and per-element helpers; past the limit cycc warns and calls
+  the function. A `#pure` function that itself calls one marked `#io` warns too; a raw syscall, a
+  stdlib call or an unmarked function in it does not. See the note in `src/fixed.cyr`.
 - **`continue` in loop nests** — through cyrius 6.6.2 a nested loop's `continue`s *stole* the patch
   slots of an enclosing loop's earlier ones (outer continue → silent no-op; inner → the OUTER latch).
   6.6.3 fixed all but one shape (`for > while > for` with an outer `continue` before the `while` and

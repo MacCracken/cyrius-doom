@@ -14,6 +14,12 @@
 # original per-pixel bounds tests, written with nested ifs and early returns so
 # it contains no `continue` at all (the defect it would otherwise share).
 #
+# Both buffers have 256 rows of guard above and below the screen, and the guards
+# are compared too. The decoders store through a stepped pointer, so the clamps
+# are all that keeps a post on the screen, and a write past row 199 would go to
+# the heap where no comparison of the screen could see it. A post that starts on
+# the screen, or ends on it, reaches at most 254 rows outside.
+#
 # Positions are biased to straddle every screen edge, with occasional far
 # (±2^40) offsets to exercise the clamp arithmetic. The anti-vacuous counters
 # printed at the end show that pixels were drawn and that both axes clipped.
@@ -110,6 +116,12 @@ fn _fz_st32(buf, v): i64 {
     store8(buf + 2, (v >>> 16) & 255);
     store8(buf + 3, (v >>> 24) & 255);
     return 0;
+}
+
+# Guard rows on each side of the screen, and the whole buffer: guard, screen, guard.
+enum FuzzGuard {
+    FZ_GUARD = 81920;                    # 256 * SCREEN_WIDTH
+    FZ_TOTAL = 227840;                   # (256 + 200 + 256) * SCREEN_WIDTH
 }
 
 # ── reference decoder (per-pixel bounds tests, no `continue`) ────────
@@ -242,7 +254,12 @@ fn main() {
     if (argc() > 1) { iters = str_to_int(str_from(argv(1))); }
     if (argc() > 2) { _fz_state = str_to_int(str_from(argv(2))); }
 
-    ref_buf = alloc(SCREEN_WIDTH * SCREEN_HEIGHT);
+    var scr_area = alloc(FZ_TOTAL);
+    var ref_area = alloc(FZ_TOTAL);
+    memset(scr_area, 0, FZ_TOTAL);
+    memset(ref_area, 0, FZ_TOTAL);
+    screen_buf = scr_area + FZ_GUARD;
+    ref_buf = ref_area + FZ_GUARD;
     # A random COLORMAP so render_shade does real lookups (and its light clamp
     # runs) — both decoders see the same table.
     colormap = alloc(34 * 256);
@@ -250,6 +267,7 @@ fn main() {
 
     var buf = alloc(4096);
     var mism = 0;
+    var off_screen = 0;                          # of those, the ones only the guards saw
     var n_psprite = 0;
     var n_hud = 0;
 
@@ -285,8 +303,10 @@ fn main() {
             n_hud += 1;
         }
 
-        if (memeq(screen_buf, ref_buf, SCREEN_WIDTH * SCREEN_HEIGHT) != 1) {
+        if (memeq(scr_area, ref_area, FZ_TOTAL) != 1) {
             mism += 1;
+            if (memeq(screen_buf, ref_buf, SCREEN_WIDTH * SCREEN_HEIGHT) == 1) { off_screen += 1; }
+            memset(scr_area, 0, FZ_TOTAL);       # repair the guards for the next one
             if (mism <= 5) {
                 syscall(1, 1, "MISMATCH iter ", 14); fmt_int(i);
                 syscall(1, 1, " psz ", 5); fmt_int(psz);
@@ -303,6 +323,7 @@ fn main() {
     syscall(1, 1, " clipped-cols ", 14); fmt_int(ref_clip_x);
     syscall(1, 1, " clipped-rows ", 14); fmt_int(ref_clip_y);
     syscall(1, 1, " | mismatches ", 14); fmt_int(mism);
+    syscall(1, 1, " off-screen ", 12); fmt_int(off_screen);
     syscall(1, 1, "\n", 1);
     if (mism != 0) { return 1; }
     if (ref_drawn == 0 || ref_clip_x == 0 || ref_clip_y == 0) {
@@ -316,4 +337,4 @@ fn main() {
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

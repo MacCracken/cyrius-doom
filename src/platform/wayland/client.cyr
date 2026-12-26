@@ -19,7 +19,6 @@
 enum WlAbi {
     WL_AF_UNIX        = 1;
     WL_SOCK_STREAM    = 1;
-    WL_SYS_SENDMSG    = 46;
     WL_DISPLAY_ID     = 1;       # wl_display always has object id 1 (implicit)
     # ---- request opcodes ----
     OP_DISPLAY_SYNC   = 0;   OP_DISPLAY_GETREG = 1;
@@ -117,7 +116,7 @@ fn wl_key_pending(): i64 { if (wl_kq_head != wl_kq_tail) { return 1; } return 0;
 fn wl_alloc_id(): i64 { var id = wl_next_id; wl_next_id = wl_next_id + 1; return id; }
 
 # ---- stdout helpers (--wayland-probe visibility only; NOT an error path) ----
-fn wl__emit(s, n): i64 { syscall(1, 1, s, n); return 0; }
+fn wl__emit(s, n): i64 { sys_write(1, s, n); return 0; }
 fn wl__emit_str(s): i64 { return wl__emit(s, strlen(s)); }
 fn wl__emit_uint(n): i64 {
     if (n == 0) { return wl__emit("0", 1); }
@@ -223,7 +222,7 @@ fn wl__send_fd(size, fd): i64 {
     store64(&mh + 32, &cmsg);
     store64(&mh + 40, 24);              # controllen = CMSG_SPACE(4)
     store32(&mh + 48, 0);
-    return syscall(WL_SYS_SENDMSG, wl_fd, &mh, 0);
+    return sys_sendmsg(wl_fd, &mh, 0);
 }
 
 fn wl_get_registry(): i64 {

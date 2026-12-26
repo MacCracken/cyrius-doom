@@ -59,9 +59,8 @@ jobs:
 
       - name: Lock file present
         # cyrius.lock is the supply-chain integrity anchor for the
-        # [deps.bsp] / [deps.vani] git overrides + transitive
-        # [deps.yukti] / [deps.patra]. Without a committed lock,
-        # `cyrius deps --verify` trivially matches the just-created
+        # [deps.bsp] git dep and the stdlib files. Without a committed
+        # lock, `cyrius deps --verify` trivially matches the just-created
         # lock — providing zero integrity. Same gate vani / yukti use.
         run: |
           test -f cyrius.lock || {
@@ -82,14 +81,20 @@ jobs:
         # it from the pinned stdlib each run, so a clean checkout verifies N/0
         # for whatever N the pinned stdlib snapshot + git-dep set resolves to.
         # (The live count is tracked in docs/development/state.md, not here — a
-        # number inlined in CI YAML rots at the next pin bump; it said 37 under
-        # 6.1.29 and the resolve has been 36 since 6.4.x.)
+        # number inlined in CI YAML rots at the next pin bump.)
         run: cyrius deps --verify
 
+      # A warning fails either build. Two kinds leave every test green:
+      # `#inline ignored` (a hot helper grew past the compiler's limit and is
+      # called again) and `#pure fn calls #io fn` (see src/fixed.cyr).
       - name: Build
         run: |
           mkdir -p build
-          cyrius build src/main.cyr build/doom
+          ec=0
+          cyrius build src/main.cyr build/doom > /tmp/build_output 2>&1 || ec=$?
+          cat /tmp/build_output
+          [ "$ec" -eq 0 ] || { echo "::error::cyrius build exited $ec"; exit 1; }
+          if grep -q 'warning:' /tmp/build_output; then echo "::error::cyrius build printed a warning"; exit 1; fi
           echo "doom: $(wc -c < build/doom) bytes"
 
       - name: Build (AGNOS target)
@@ -101,7 +106,11 @@ jobs:
         # release while every job here was green. This compiles it; RUNNING it
         # is the QEMU gate's job (agnos repo), not CI's.
         run: |
-          cyrius build --agnos src/main.cyr build/doom_agnos
+          ec=0
+          cyrius build --agnos src/main.cyr build/doom_agnos > /tmp/build_output 2>&1 || ec=$?
+          cat /tmp/build_output
+          [ "$ec" -eq 0 ] || { echo "::error::cyrius build --agnos exited $ec"; exit 1; }
+          if grep -q 'warning:' /tmp/build_output; then echo "::error::cyrius build --agnos printed a warning"; exit 1; fi
           echo "doom_agnos: $(wc -c < build/doom_agnos) bytes"
 
       - name: Upload build
@@ -177,8 +186,7 @@ jobs:
         # it from the pinned stdlib each run, so a clean checkout verifies N/0
         # for whatever N the pinned stdlib snapshot + git-dep set resolves to.
         # (The live count is tracked in docs/development/state.md, not here — a
-        # number inlined in CI YAML rots at the next pin bump; it said 37 under
-        # 6.1.29 and the resolve has been 36 since 6.4.x.)
+        # number inlined in CI YAML rots at the next pin bump.)
         run: cyrius deps --verify
 
       - name: Run tests (WAD-free assertions)

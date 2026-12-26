@@ -79,9 +79,9 @@ fn main() {
     add_sound(2, "DSEMPTY", 3, 11025, 0, 16);
     add_sound(3, "DSONE22", 3, 22050, 1, 1);
 
-    wad_fd = syscall(319, "doom-audio-test", 0);    # memfd_create
+    wad_fd = sys_memfd_create("doom-audio-test", 0);
     assert_eq(wad_fd >= 0, 1, "memfd for the test WAD");
-    syscall(1, wad_fd, build_buf, build_len);
+    sys_write(wad_fd, build_buf, build_len);
 
     snd_cache_lumps = alloc(SND_CACHE_MAX * 8);
     snd_cache_data = alloc(SND_CACHE_MAX * 8);
@@ -108,4 +108,4 @@ fn main() {
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

@@ -1,52 +1,43 @@
 # tick.cyr -- 35Hz game tick timer
-# Usage: include "src/tick.cyr"
+# Usage: include "src/tick.cyr" (after lib/syscalls.cyr)
 
 enum TickConst {
     TICK_NS = 28571428;
-    SYS_CLOCK_GETTIME = 228;
-    SYS_NANOSLEEP = 35;
-    CLOCK_MONOTONIC = 1;
 }
 
-# Packed: [0]=count [8]=start_sec [16]=start_nsec
+# Packed: [0]=count [8]=start of the current tick, ns
 var tick_state = 0;
 
+# Monotonic nanoseconds. The stdlib picks the clock: CLOCK_MONOTONIC on Linux; on
+# agnos uptime_us#95, or uptime_ms#40 on a boot that could not calibrate the TSC.
+# doom read #40 itself through v0.37.0: whole milliseconds, and on a kernel before
+# agnos 1.57.7 a count of timer interrupts, which a foreground program holds off
+# while it computes.
+#io
 fn tick_get_time_ns(): i64 {
-    #ifdef CYRIUS_TARGET_AGNOS
-    # agnos has no CLOCK_GETTIME; uptime_ms(#40) returns monotonic ms in rax.
-    # ms -> ns. 10 ms granularity (100 Hz kernel timer) — fine for 35 Hz tics;
-    # tick_wait sleeps the remainder and self-corrects against this clock.
-    return syscall(40) * 1000000;
-    #endif
-    var ts[16];
-    syscall(SYS_CLOCK_GETTIME, CLOCK_MONOTONIC, &ts);
-    return load64(&ts) * 1000000000 + load64(&ts + 8);
+    return sys_clock_monotonic_ns();
 }
 
 fn tick_init(): i64 {
-    tick_state = alloc(24);
+    tick_state = alloc(16);
     store64(tick_state, 0);
     store64(tick_state + 8, 0);
-    store64(tick_state + 16, 0);
     return 0;
 }
 
 fn tick_begin(): i64 {
-    #ifdef CYRIUS_TARGET_AGNOS
-    # No CLOCK_GETTIME — derive sec/nsec from uptime_ms so tick_wait's
-    # existing ns math is unchanged.
-    var tn = tick_get_time_ns();
-    store64(tick_state + 8, tn / 1000000000);
-    store64(tick_state + 16, tn % 1000000000);
-    return 0;
-    #endif
-    var ts[16];
-    syscall(SYS_CLOCK_GETTIME, CLOCK_MONOTONIC, &ts);
-    store64(tick_state + 8, load64(&ts));
-    store64(tick_state + 16, load64(&ts + 8));
+    store64(tick_state + 8, tick_get_time_ns());
     return 0;
 }
 
+# What is left of a tick that began `elapsed` ns ago, 0 once it is over.
+#pure
+fn tick_remain_ns(elapsed): i64 {
+    if (elapsed >= TICK_NS) { return 0; }
+    return TICK_NS - elapsed;
+}
+
+#io
 fn tick_wait(): i64 {
     # --lockstep: the harness paces the ticks (input_poll blocks for each one),
     # so there is nothing to wait for.
@@ -54,22 +45,13 @@ fn tick_wait(): i64 {
         store64(tick_state, load64(tick_state) + 1);
         return 0;
     }
-    var now_ns = tick_get_time_ns();
-    var start_ns = load64(tick_state + 8) * 1000000000 + load64(tick_state + 16);
-    var elapsed = now_ns - start_ns;
+    var remain = tick_remain_ns(tick_get_time_ns() - load64(tick_state + 8));
 
-    if (elapsed < TICK_NS) {
-        var remain = TICK_NS - elapsed;
-        #ifdef CYRIUS_TARGET_AGNOS
-        var rem_ms = remain / 1000000;          # ns -> ms
-        if (rem_ms > 0) { syscall(41, rem_ms); }   # sleep_ms(#41)
-        #endif
-        #ifndef CYRIUS_TARGET_AGNOS
-        var sleep_ts[16];
+    if (remain > 0) {
+        var sleep_ts[16];                       # struct timespec: sec, nsec
         store64(&sleep_ts, remain / 1000000000);
         store64(&sleep_ts + 8, remain % 1000000000);
-        syscall(SYS_NANOSLEEP, &sleep_ts, 0);
-        #endif
+        sys_nanosleep(&sleep_ts, 0);            # agnos: whole ms (sleep_ms#41), rounded down
     }
 
     store64(tick_state, load64(tick_state) + 1);

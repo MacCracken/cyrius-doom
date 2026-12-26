@@ -255,14 +255,23 @@ fn things_resync_z_in_sector(sec): i64 {
     return 0;
 }
 
+#inline
 fn thing_x(idx): i64 { return load64(things + idx * THING_SIZE); }
+#inline
 fn thing_y(idx): i64 { return load64(things + idx * THING_SIZE + 8); }
+#inline
 fn thing_angle(idx): i64 { return load64(things + idx * THING_SIZE + 24); }
+#inline
 fn thing_type(idx): i64 { return load64(things + idx * THING_SIZE + 32); }
+#inline
 fn thing_state(idx): i64 { return load64(things + idx * THING_SIZE + 40); }
+#inline
 fn thing_health(idx): i64 { return load64(things + idx * THING_SIZE + 48); }
+#inline
 fn thing_category(idx): i64 { return load64(things + idx * THING_SIZE + 56); }
+#inline
 fn thing_tics(idx): i64 { return load64(things + idx * THING_SIZE + 96); }
+#inline
 fn thing_radius(idx): i64 { return load64(things + idx * THING_SIZE + 80); }
 # v0.35.1 (RC-G1) — offset 88 has been WRITTEN since things were introduced
 # (56<<16 for map things at :421, 8<<16 for projectiles) and never read: there
@@ -271,22 +280,27 @@ fn thing_radius(idx): i64 { return load64(things + idx * THING_SIZE + 80); }
 # shareware monsters all happen to be 56, but a registered-WAD baron is 64 and a
 # cyberdemon 110, so hardcoding would silently under-block exactly the things
 # most able to stand in a doorway.
+#inline
 fn thing_height(idx): i64 { return load64(things + idx * THING_SIZE + 88); }
 # v0.35.4 (RC-S6) — offset 16 finally has readers. 16.16 fixed, like player_z
 # (player.cyr:22) and view_z (render.cyr), NOT raw map units like the sector
 # heights in map_sectors. Every conversion is funnelled through the two sites
 # noted in the unit register: thing_spawn_floor_z (<< 16 on the way in) and
 # thing_move_clear's cfloor (fixed_to_int on the way out).
+#inline
 fn thing_z(idx): i64 { return load64(things + idx * THING_SIZE + 16); }
 fn thing_set_z(idx, v): i64 { store64(things + idx * THING_SIZE + 16, v); return 0; }
+#inline
 fn thing_flags(idx): i64 { return load64(things + idx * THING_SIZE + 104); }
 
 fn thing_set_state(idx, st): i64 { store64(things + idx * THING_SIZE + 40, st); return 0; }
 fn thing_set_health(idx, h): i64 { store64(things + idx * THING_SIZE + 48, h); return 0; }
 fn thing_set_tics(idx, t): i64 { store64(things + idx * THING_SIZE + 96, t); return 0; }
 fn thing_set_flags(idx, f): i64 { store64(things + idx * THING_SIZE + 104, f); return 0; }
+#inline
 fn thing_frame(idx): i64 { return load64(things + idx * THING_SIZE + 112); }
 fn thing_set_frame(idx, f): i64 { store64(things + idx * THING_SIZE + 112, f); return 0; }
+#inline
 fn thing_aux(idx): i64 { return load64(things + idx * THING_SIZE + 120); }
 fn thing_set_aux(idx, v): i64 { store64(things + idx * THING_SIZE + 120, v); return 0; }
 fn thing_set_x(idx, v): i64 { store64(things + idx * THING_SIZE, v); thing_invalidate_sector(idx); return 0; }
@@ -1049,16 +1063,16 @@ fn ai_in_front(ang, mx, my, tx, ty): i64 {
 }
 
 fn ai_stats_print(): i64 {
-    syscall(1, 1, "AI wakes=", 9); fmt_int(ai_stat_wakes);
-    syscall(1, 1, " chases=", 8); fmt_int(ai_stat_chases);
-    syscall(1, 1, " melee=", 7); fmt_int(ai_stat_melee);
-    syscall(1, 1, " ranged=", 8); fmt_int(ai_stat_ranged);
-    syscall(1, 1, " sight_calls=", 13); fmt_int(ai_stat_sight_calls);
-    syscall(1, 1, " sight_true=", 12); fmt_int(ai_stat_sight_true);
-    syscall(1, 1, " move_blocked=", 14); fmt_int(ai_stat_move_blocked);
-    syscall(1, 1, " reject_skips=", 14); fmt_int(ai_stat_reject_skips);
-    syscall(1, 1, " fov_rejects=", 13); fmt_int(ai_stat_fov_rejects);
-    syscall(1, 1, "\n", 1);
+    sys_write(1, "AI wakes=", 9); fmt_int(ai_stat_wakes);
+    sys_write(1, " chases=", 8); fmt_int(ai_stat_chases);
+    sys_write(1, " melee=", 7); fmt_int(ai_stat_melee);
+    sys_write(1, " ranged=", 8); fmt_int(ai_stat_ranged);
+    sys_write(1, " sight_calls=", 13); fmt_int(ai_stat_sight_calls);
+    sys_write(1, " sight_true=", 12); fmt_int(ai_stat_sight_true);
+    sys_write(1, " move_blocked=", 14); fmt_int(ai_stat_move_blocked);
+    sys_write(1, " reject_skips=", 14); fmt_int(ai_stat_reject_skips);
+    sys_write(1, " fov_rejects=", 13); fmt_int(ai_stat_fov_rejects);
+    sys_write(1, "\n", 1);
     return 0;
 }
 
@@ -1069,19 +1083,19 @@ fn ai_stats_print(): i64 {
 # filtering drops most of it — and picking a probe position without this is
 # guesswork.
 fn ai_monsters_print(): i64 {
-    syscall(1, 1, "AI player at ", 13); fmt_int(player_x >>> 16);
-    syscall(1, 1, ",", 1); fmt_int(player_y >>> 16); syscall(1, 1, "\n", 1);
+    sys_write(1, "AI player at ", 13); fmt_int(player_x >>> 16);
+    sys_write(1, ",", 1); fmt_int(player_y >>> 16); sys_write(1, "\n", 1);
     for (var i = 0; i < thing_count; i += 1) {
         if (thing_category(i) != CAT_MONSTER) { continue; }
         if ((thing_flags(i) & TF_SHOOTABLE) == 0) { continue; }
-        syscall(1, 1, "AI mon type=", 12); fmt_int(thing_type(i));
-        syscall(1, 1, " at ", 4); fmt_int(thing_x(i) >>> 16);
-        syscall(1, 1, ",", 1); fmt_int(thing_y(i) >>> 16);
-        syscall(1, 1, " ang=", 5); fmt_int(thing_angle(i));
-        syscall(1, 1, " state=", 7); fmt_int(thing_state(i));
-        syscall(1, 1, " sees_player=", 13);
+        sys_write(1, "AI mon type=", 12); fmt_int(thing_type(i));
+        sys_write(1, " at ", 4); fmt_int(thing_x(i) >>> 16);
+        sys_write(1, ",", 1); fmt_int(thing_y(i) >>> 16);
+        sys_write(1, " ang=", 5); fmt_int(thing_angle(i));
+        sys_write(1, " state=", 7); fmt_int(thing_state(i));
+        sys_write(1, " sees_player=", 13);
         fmt_int(thing_check_sight(thing_x(i), thing_y(i), player_x, player_y));
-        syscall(1, 1, "\n", 1);
+        sys_write(1, "\n", 1);
     }
     return 0;
 }
@@ -1098,12 +1112,12 @@ fn ai_states_print(): i64 {
         if (st == STATE_ATTACK) { n_attack += 1; }
         if (st > STATE_ATTACK) { n_other += 1; }
     }
-    syscall(1, 1, "AI states spawn=", 16); fmt_int(n_spawn);
-    syscall(1, 1, " see=", 5); fmt_int(n_see);
-    syscall(1, 1, " chase=", 7); fmt_int(n_chase);
-    syscall(1, 1, " attack=", 8); fmt_int(n_attack);
-    syscall(1, 1, " other=", 7); fmt_int(n_other);
-    syscall(1, 1, "\n", 1);
+    sys_write(1, "AI states spawn=", 16); fmt_int(n_spawn);
+    sys_write(1, " see=", 5); fmt_int(n_see);
+    sys_write(1, " chase=", 7); fmt_int(n_chase);
+    sys_write(1, " attack=", 8); fmt_int(n_attack);
+    sys_write(1, " other=", 7); fmt_int(n_other);
+    sys_write(1, "\n", 1);
     return 0;
 }
 

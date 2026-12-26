@@ -312,12 +312,15 @@ fn render_blit_psprite(buf, psz, light): i64 {
             if (post_top < 0) { py_lo = 0 - post_top; }
             var py_hi = length;
             if (post_top + length > SCREEN_HEIGHT) { py_hi = SCREEN_HEIGHT - post_top; }
+            # The clamps keep every write on the screen, so step a pointer down.
+            var dp = screen_buf + (post_top + py_lo) * SCREEN_WIDTH + scr_x;
             for (var py = py_lo; py < py_hi; py += 1) {
                 # Every in-post pixel is OPAQUE — patch transparency is only
                 # the gaps BETWEEN posts. Skipping palette index 0 here (a
                 # real near-black color used in the gun's dark parts) made
                 # the weapon see-through wherever the artist used it.
-                framebuf_pixel(scr_x, post_top + py, render_shade(load8(pixels + py), light));
+                store8(dp, render_shade(load8(pixels + py), light));
+                dp += SCREEN_WIDTH;
             }
             post += 4 + length;
             safety += 1;
@@ -400,6 +403,7 @@ fn render_load_colormap(): i64 {
 
 # Apply COLORMAP: given a base palette index and a light level (0=bright, 31=dark),
 # return the shaded palette index
+#inline
 fn render_shade(pal_idx, light_level): i64 {
     if (colormap == 0) { return pal_idx; }
     if (light_level < 0) { light_level = 0; }
@@ -464,6 +468,7 @@ fn render_init_light_tables(): i64 {
 }
 
 # Get wall column COLORMAP level from sector lightnum and column scale
+#pure
 fn render_wall_light(lightnum, scale): i64 {
     if (scalelight == 0) { return 0; }
     if (lightnum < 0) { lightnum = 0; }
@@ -475,6 +480,7 @@ fn render_wall_light(lightnum, scale): i64 {
 }
 
 # Get floor/ceiling COLORMAP level from sector lightnum and distance
+#pure
 fn render_flat_light(lightnum, dist): i64 {
     if (zlight == 0) { return 0; }
     if (lightnum < 0) { lightnum = 0; }
@@ -534,10 +540,8 @@ fn plane_new(height, flat, lightnum): i64 {
     store64(base + 16, lightnum);
     store64(base + 24, SCREEN_WIDTH);
     store64(base + 32, -1);
-    for (var x = 0; x < SCREEN_WIDTH; x += 1) {
-        store8(base + PLANE_TOP_OFF + x, PLANE_COL_EMPTY);
-        store8(base + PLANE_BOT_OFF + x, 0);
-    }
+    memset(base + PLANE_TOP_OFF, PLANE_COL_EMPTY, SCREEN_WIDTH);
+    memset(base + PLANE_BOT_OFF, 0, SCREEN_WIDTH);
     plane_count += 1;
     return base;
 }
@@ -793,10 +797,12 @@ fn render_draw_tex_column(x, y1, y2, tex_idx, tex_col, tex_y_start, tex_y_step, 
         var wty = tex_y % thf;
         if (wty < 0) { wty += thf; }
         var dp = screen_buf + y1 * SCREEN_WIDTH + x;
+        var texels = tex_col_buf;
+        var opaque = tex_col_mask;
         for (var yq = y1; yq <= y2; yq += 1) {
             var tyq = wty >> 16;
-            if (load8(tex_col_mask + tyq) != 0) {
-                store8(dp, load8(crow + load8(tex_col_buf + tyq)));
+            if (load8(opaque + tyq) != 0) {
+                store8(dp, load8(crow + load8(texels + tyq)));
             }
             wty += tex_y_step;
             if (wty >= thf) { wty -= thf; }
@@ -916,6 +922,7 @@ fn render_transform_vertex(wx, wy): i64 {
 # or a grate and the wall behind it disagree about where the world is, and two
 # hand-copied versions of eight lines in two hot loops is exactly the kind of
 # thing that drifts apart over a release or two.
+#pure
 fn render_ray_param(rr, ax, ay, bx, by): i64 {
     var den = (bx - ax) - fixed_mul(rr, by - ay);
     var num = fixed_mul(rr, ay) - ax;

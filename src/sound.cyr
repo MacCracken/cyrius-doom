@@ -19,7 +19,6 @@
 # freq = 1193180 / desired_hz (PIT divisor), 0 = silence
 
 enum SoundConst {
-    SYS_IOCTL = 16;
     KIOCSOUND = 0x4B2F;
     PIT_FREQ = 1193180;
 }
@@ -45,7 +44,7 @@ fn sound_init(): i64 {
     return 0;
     #endif
     # Try to open /dev/console for speaker control
-    sound_fd = syscall(2, "/dev/console", 2, 0);
+    sound_fd = file_open("/dev/console", 2, 0);
     if (sound_fd >= 0) {
         sound_enabled = 1;
     }
@@ -55,8 +54,8 @@ fn sound_init(): i64 {
 fn sound_shutdown(): i64 {
     if (sound_enabled == 1) {
         # Silence
-        syscall(SYS_IOCTL, sound_fd, KIOCSOUND, 0);
-        syscall(3, sound_fd);
+        sys_ioctl(sound_fd, KIOCSOUND, 0);
+        sys_close(sound_fd);
         sound_fd = -1;
         sound_enabled = 0;
     }
@@ -67,10 +66,10 @@ fn sound_shutdown(): i64 {
 fn sound_set_freq(hz): i64 {
     if (sound_enabled == 0) { return 0; }
     if (hz <= 0) {
-        syscall(SYS_IOCTL, sound_fd, KIOCSOUND, 0);
+        sys_ioctl(sound_fd, KIOCSOUND, 0);
     } else {
         var divisor = PIT_FREQ / hz;
-        syscall(SYS_IOCTL, sound_fd, KIOCSOUND, divisor);
+        sys_ioctl(sound_fd, KIOCSOUND, divisor);
     }
     return 0;
 }

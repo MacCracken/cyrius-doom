@@ -8,8 +8,7 @@ sh scripts/get-wad.sh wad
 
 # Build
 mkdir -p build
-cat src/main.cyr | cc2 > build/doom 2>/dev/null
-chmod +x build/doom
+cyrius build src/main.cyr build/doom
 
 # Run
 MAP="${1:-E1M1}"

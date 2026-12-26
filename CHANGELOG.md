@@ -7,6 +7,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-24 — cyrius 6.7.24, new bsp, vani and setu, and the held performance pass
+
+A toolchain, dependency and speed cut. A frame now takes 38% of the instructions it took in v0.37.0. No rendering or
+gameplay change: every screenshot and monster trace compared is byte for byte the same.
+
+### Changed
+
+- **cyrius 6.7.18 → 6.7.24**, with the stdlib that release bundles. `cyrius.lock` was regenerated from a clean
+  resolve.
+- **bsp 1.3.2 → 1.3.3** (same answers; its side test is inlined), and the two vendored files: **vani 1.2.10 →
+  1.3.2**, the release cyrius 6.7.24 bundles, and **setu 0.9.1 → 0.9.2**. Each is byte for byte the tag's `dist/`
+  file. In vani, sizes the kernel's fields cannot hold are refused before the call, and a closed handle no longer
+  reads as file 0. The setu client is compiled into the AGNOS build only.
+- **The stdlib list holds what doom uses.** `fs`, `hashmap`, `tagged`, `freelist`, `process`, `net` and `fnptr` are
+  gone, `assert` moved to `[test]`, and `bench` joined it there. The lock goes from 42 files to 32.
+- **The game clock and the system calls go through the stdlib.** `tick.cyr` had its own copy for each target and
+  now has one. On AGNOS the tick is timed with the microsecond clock (`uptime_us#95`) instead of whole
+  milliseconds. `src/` writes no syscall number itself any more, for Linux or for AGNOS: it calls the stdlib's
+  function or uses the stdlib's name for the number. doom also compiles for aarch64 Linux without a warning. That
+  build is not shipped.
+- **CI fails on a compiler warning**, in the Linux and in the AGNOS build. An inlined function that grows past the
+  compiler's limit only warns, and so does a `#pure` function that itself calls one marked `#io`.
+
+### Performance
+
+- **Instructions per frame, counted by the CPU, mean of the nine maps** (view turning from the start position, monsters, weapon and
+  status bar drawn, 60 frames each): 16.70 M → **6.29 M**. The new compiler and dependencies by themselves reach
+  7.45 M. The rest is `#inline` on the fixed-point math, the map and thing accessors and the pixel helpers, and
+  tighter loops in the patch, weapon, wall column and plane code.
+- **Instructions per world tick** (monsters, doors, animated textures), mean of the nine maps, ticks 101 to 450 of
+  `--ai-probe` with the player standing at the start: 335,000 → **126,000**.
+- **Bench against v0.37.0**, seven alternating rounds on a loaded machine, best average:
+
+  | | v0.37.0 | v0.37.1 |
+  |---|---|---|
+  | `render_frame` | 816 µs | **345 µs** |
+  | `render_frame+sprites_spawned` | 1,012 µs | **421 µs** |
+  | `things_tick` | 8.1 µs | **3.0 µs** |
+  | `status_render` | 259 µs | **65 µs** |
+  | `texture_get_column` | 984 ns | **152 ns** |
+  | `point_on_side` | 32 ns | **16 ns** |
+  | `fixed_mul` | 7 ns | **2 ns** |
+
+- **Binary sizes**: plain 551,392 → **383,216 B**, release 350,688 → **262,792 B**, AGNOS 551,016 → **395,688 B**.
+
+### Fixed
+
+- `scripts/run.sh` called `cc2`, a compiler that no longer exists, and hid the error. It uses `cyrius build`.
+- `scripts/get-wad.sh` saved the server's error page as `DOOM1.WAD` when the download failed, and every later run
+  took it for the WAD. It fails now and leaves no file, also when the download is cut off or stopped with Ctrl-C.
+  Closing the terminal can leave `DOOM1.WAD.part` behind, which no later run takes for the WAD.
+- The scripted playthrough gave up after one hour of game time by default, and the episode takes about 70 minutes, so
+  the documented command could not reach the finale. The default is two hours now.
+- `CONTRIBUTING.md`, `README.md`, `CLAUDE.md` and the headers of the test suite and the bench named retired tools or
+  old facts.
+
+### Added
+
+- `tests/regression_tick.tcyr` (16 assertions): the count, the clock against the kernel's own, the length of a tick
+  (1/35 second) and what is left of it to sleep, that seven ticks never take less than 0.2 seconds, that 20 ms
+  of work in a tick come off its sleep, and no sleep under `--lockstep`. It also passes as an AGNOS binary under
+  mirshi, the AGNOS system call layer for Linux.
+- 20 assertions in `tests/doom.tcyr`: 8 for the plane and wall column code this release rewrote, 4 that a menu,
+  status bar or weapon patch hanging over an edge of the screen writes nothing outside it, and 8 for the wait on
+  input that the Wayland and the `--lockstep` input share now.
+- `fuzz/fuzz_patchdraw.cyr` compares 256 rows above and below the screen too. The patch loops store through a
+  pointer now, so a wrong clamp would write into the heap, where the fuzzer did not look.
+
+### Roadmap
+
+- The performance pass held since v0.29.x shipped here. The bench formatter's `min > max` was fixed in cyrius, and
+  the `#io` annotations are in. GPU present now waits on work in doom, not on cyrius.
+- This cut took the number v0.37.1, so the planned slots v0.37.1 to v0.37.7 are now v0.37.2 to v0.37.8. The roadmap
+  has the table.
+
+### Verification
+
+- 447 / 33 / 14 / 22 / 14 / 12 / 16 assertions without a WAD over seven test files, **766 / 766** in the main suite
+  with one. Fuzz ×8 clean at full iteration counts. 48 broken variants of the rewritten loops, the timer and
+  the wait on input were built, and each one fails a test or a fuzzer.
+- **Against v0.37.0**: 61 screenshots and 603 `--ai-probe` lines identical, on the plain and the release build
+  (9 maps at tick 0 and tick 35 with view, automap and intermission, 5 menus, 2 finale screens). 105 frames sent to
+  a stand-in Wayland compositor are identical too, through three window sizes and key presses. The terminal is left
+  as it was found.
+- **The scripted playthrough** reaches the E1M8 finale in 148,119 tics with two deaths, both on E1M6. Tics, health,
+  kills, items and secrets of all eight maps are v0.37.0's.
+- **AGNOS 1.58.2 in QEMU**: boots v0.37.1 and loads the WAD, and all 64,000 pixels match the Linux E1M1 frame. On a
+  USB keyboard W walks, Tab opens the map and Q quits. The smoke script's own floor check still fails because it
+  looks for the picture in the wrong place; that is on the agnos side.
+- A fresh `rm -rf lib cyrius.lock && cyrius deps` gives the committed lock and all three binaries byte for byte.
+- **Not verified**: sound on a real card with vani 1.3.2 (the open, setup and write path did not run), and doom as a
+  window over setu, which is still unproven. Nothing ran on AGNOS hardware.
+
 ## [0.37.0] - 2026-11-11 — Playable start to finish: the scripted E1M1 → E1M8 playthrough
 
 v1.0.0 item 1's evidence. A pty-driven run of the real game loop at the default skill (Hurt Me Plenty)

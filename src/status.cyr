@@ -168,10 +168,13 @@ fn st_draw_patch_shaded(buf, px, py, shade, sz): i64 {
             if (post_top < 0) { row_lo = 0 - post_top; }
             var row_hi = length;
             if (post_top + length > SCREEN_HEIGHT) { row_hi = SCREEN_HEIGHT - post_top; }
+            # The clamps keep every write on the screen, so step a pointer down.
+            var dp = screen_buf + (post_top + row_lo) * SCREEN_WIDTH + scr_x;
             for (var row = row_lo; row < row_hi; row += 1) {
                 var pal = load8(pixels + row);
                 if (shade > 0) { pal = render_shade(pal, shade); }
-                framebuf_pixel(scr_x, post_top + row, pal);
+                store8(dp, pal);
+                dp += SCREEN_WIDTH;
             }
             post += 4 + length;
             safety += 1;

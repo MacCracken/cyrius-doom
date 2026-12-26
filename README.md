@@ -1,20 +1,20 @@
 # Cyrius DOOM
 
-> Clean-room DOOM engine in Cyrius. A ~350 KB static binary. Direct framebuffer. No libc. No SDL. Just kernel syscalls.
+> Clean-room DOOM engine in Cyrius. A ~260 KB static binary. Direct framebuffer. No libc. No SDL. Just kernel syscalls.
 
 ## What This Is
 
 A playable DOOM engine implemented from documented specs in Cyrius — the sovereign systems language bootstrapped from a 29KB seed. Reads standard DOOM1.WAD shareware files. Full gameplay loop: shoot monsters, collect keys, open doors, die and respawn, transition between all 9 maps of Episode 1.
 
-## Status — v0.37.0
+## Status — v0.37.1
 
 - **The episode plays start to finish**: a scripted run drives the real game loop through a pty at the default
   skill, from E1M1 to the E1M8 finale, carrying its inventory map to map ([`scripts/playthrough/`](scripts/playthrough/))
 - **28 modules**, ~14,800 lines of Cyrius
-- **551 KB** static ELF (**351 KB** with dead-code elimination), no external dependencies; also builds for AGNOS
+- **383 KB** static ELF (**263 KB** with dead-code elimination), no external dependencies; also builds for AGNOS
 - **All 9 shareware maps** (E1M1–E1M9), Wayland or `/dev/fb0` on Linux, the setu display server on AGNOS
-- **About 0.55 ms per frame** with E1M1's monsters spawned, against a 28.6 ms tick
-- **Tested**: 522 WAD-free + 746 WAD-gated assertions, 8 fuzzers, security audits in [`docs/audit/`](docs/audit/)
+- **Under 0.5 ms per frame** with E1M1's monsters spawned, against a 28.6 ms tick
+- **Tested**: 558 assertions without a WAD, 766 in the main suite with one, 8 fuzzers, security audits in [`docs/audit/`](docs/audit/)
 - Built on the **Cyrius** toolchain pinned in `cyrius.cyml` (live numbers: [`docs/development/state.md`](docs/development/state.md))
 
 ### Features
@@ -80,7 +80,7 @@ so the Linux build uses arrows-to-turn and `F`-to-fire until mouse input lands.
 ```
 src/
   main.cyr        — entry, game loop, menu integration
-  fixed.cyr       — 16.16 fixed-point math, asr() for logical-shift workaround
+  fixed.cyr       — 16.16 fixed-point math on the native arithmetic shift
   tables.cyr      — 1024-entry sine table (Bhaskara I), atan2, trig wrappers
   wad.cyr         — WAD parser (IWAD/PWAD, directory, lump read/cache)
   framebuf.cyr    — 320x200 palette-indexed framebuffer, PPM output
@@ -90,7 +90,7 @@ src/
   sprite.cyr      — thing sprites: distance sort, scale, clip, frame animation, sector lighting
   input.cyr       — terminal raw mode, WASD + arrows, bitmask action flags
   player.cyr      — movement, collision, ammo, hitscan shooting, armor, death/respawn
-  tick.cyr        — 35Hz timer via clock_gettime + nanosleep
+  tick.cyr        — 35Hz timer on the stdlib clock and sleep
   things.cyr      — monster AI state machine, item pickups, damage, key cards
   status.cyr      — HUD: WAD-native status bar, health/ammo/armor/face/keys
   sound.cyr       — PC speaker tone queue via ioctl

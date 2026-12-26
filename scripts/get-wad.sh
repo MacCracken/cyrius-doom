@@ -14,6 +14,13 @@ fi
 
 mkdir -p "$WAD_DIR"
 echo "Downloading DOOM1.WAD (shareware)..."
-curl -sLo "$WAD_FILE" "$WAD_URL"
+# To a side file first: a failed or cut-off download must not pass for the WAD on
+# the next run. The side file goes when the download fails, on Ctrl-C and on SIGTERM.
+# Closing the terminal can leave it, where sh is dash; the next run writes it anew.
+trap 'rm -f "$WAD_FILE.part"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+curl -fsSLo "$WAD_FILE.part" "$WAD_URL"
+mv "$WAD_FILE.part" "$WAD_FILE"
 SIZE=$(wc -c < "$WAD_FILE")
 echo "DOOM1.WAD: $SIZE bytes -> $WAD_FILE"

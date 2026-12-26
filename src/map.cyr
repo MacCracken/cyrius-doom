@@ -103,29 +103,48 @@ fn map_alloc(): i64 {
     return 0;
 }
 
-# Accessors
+# Accessors (inline: see fixed.cyr)
+#inline
 fn map_vertex_x(idx): i64 { return load64(map_vertexes + idx * MAP_VERTEX_SIZE); }
+#inline
 fn map_vertex_y(idx): i64 { return load64(map_vertexes + idx * MAP_VERTEX_SIZE + 8); }
 
+#inline
 fn map_linedef_v1(idx): i64 { return load64(map_linedefs + idx * MAP_LINEDEF_SIZE); }
+#inline
 fn map_linedef_v2(idx): i64 { return load64(map_linedefs + idx * MAP_LINEDEF_SIZE + 8); }
+#inline
 fn map_linedef_flags(idx): i64 { return load64(map_linedefs + idx * MAP_LINEDEF_SIZE + 16); }
+#inline
 fn map_linedef_side_right(idx): i64 { return load64(map_linedefs + idx * MAP_LINEDEF_SIZE + 40); }
+#inline
 fn map_linedef_side_left(idx): i64 { return load64(map_linedefs + idx * MAP_LINEDEF_SIZE + 48); }
+#inline
 fn map_linedef_special(idx): i64 { return load64(map_linedefs + idx * MAP_LINEDEF_SIZE + 24); }
+#inline
 fn map_linedef_tag(idx): i64 { return load64(map_linedefs + idx * MAP_LINEDEF_SIZE + 32); }
 
+#inline
 fn map_sidedef_xoff(idx): i64 { return load64(map_sidedefs + idx * MAP_SIDEDEF_SIZE); }
+#inline
 fn map_sidedef_yoff(idx): i64 { return load64(map_sidedefs + idx * MAP_SIDEDEF_SIZE + 8); }
+#inline
 fn map_sidedef_sector(idx): i64 { return load64(map_sidedefs + idx * MAP_SIDEDEF_SIZE + 40); }
 
+#inline
 fn map_sector_floorh(idx): i64 { return load64(map_sectors + idx * MAP_SECTOR_SIZE); }
+#inline
 fn map_sector_ceilh(idx): i64 { return load64(map_sectors + idx * MAP_SECTOR_SIZE + 8); }
+#inline
 fn map_sector_floor_tex(idx): i64 { return map_sectors + idx * MAP_SECTOR_SIZE + 16; }
+#inline
 fn map_sector_ceil_tex(idx): i64 { return map_sectors + idx * MAP_SECTOR_SIZE + 24; }
+#inline
 fn map_sector_light(idx): i64 { return load64(map_sectors + idx * MAP_SECTOR_SIZE + 32); }
+#inline
 fn map_sector_special(idx): i64 { return load64(map_sectors + idx * MAP_SECTOR_SIZE + 40); }
 fn map_sector_set_special(idx, v): i64 { store64(map_sectors + idx * MAP_SECTOR_SIZE + 40, v); return 0; }
+#inline
 fn map_sector_tag(idx): i64 { return load64(map_sectors + idx * MAP_SECTOR_SIZE + 48); }
 
 # RF-8: 1 when the opening between two sectors has any height; a shut door or a
@@ -155,13 +174,20 @@ fn map_line_other_sector(i, sector_idx): i64 {
     return 0 - 1;
 }
 
+#inline
 fn map_seg_v1(idx): i64 { return load64(map_segs + idx * MAP_SEG_SIZE); }
+#inline
 fn map_seg_v2(idx): i64 { return load64(map_segs + idx * MAP_SEG_SIZE + 8); }
+#inline
 fn map_seg_linedef(idx): i64 { return load64(map_segs + idx * MAP_SEG_SIZE + 24); }
+#inline
 fn map_seg_side(idx): i64 { return load64(map_segs + idx * MAP_SEG_SIZE + 32); }
+#inline
 fn map_seg_offset(idx): i64 { return load64(map_segs + idx * MAP_SEG_SIZE + 40); }
 
+#inline
 fn map_ssector_count(idx): i64 { return load64(map_ssectors + idx * MAP_SSECTOR_SIZE); }
+#inline
 fn map_ssector_first(idx): i64 { return load64(map_ssectors + idx * MAP_SSECTOR_SIZE + 8); }
 
 # Node accessors migrated to the bsp library in 0.26.0 —
@@ -169,13 +195,18 @@ fn map_ssector_first(idx): i64 { return load64(map_ssectors + idx * MAP_SSECTOR_
 # MAP_NODE_SIZE is kept for map_alloc() and the loader loop below; the
 # layout matches bsp's BSP_NODE_SIZE (112 bytes, same field offsets).
 
+#inline
 fn map_thing_x(idx): i64 { return load64(map_things + idx * MAP_THING_SIZE); }
+#inline
 fn map_thing_y(idx): i64 { return load64(map_things + idx * MAP_THING_SIZE + 8); }
+#inline
 fn map_thing_angle(idx): i64 { return load64(map_things + idx * MAP_THING_SIZE + 16); }
+#inline
 fn map_thing_type(idx): i64 { return load64(map_things + idx * MAP_THING_SIZE + 24); }
 # THINGS options/flags word: skill bits (0x01 easy=skill1-2, 0x02 medium=skill3,
 # 0x04 hard=skill4-5), 0x08 deaf/ambush, 0x10 multiplayer-only. Read by the
 # skill-filtered spawn (audit F-U2); previously stored but never accessed.
+#inline
 fn map_thing_options(idx): i64 { return load64(map_things + idx * MAP_THING_SIZE + 32); }
 # Subsector flag helpers migrated to the bsp library in 0.26.0 —
 # use `bsp_is_subsector(child)` / `bsp_subsector_idx(child)` instead.

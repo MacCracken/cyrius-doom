@@ -9,10 +9,6 @@
 #ifndef CYRIUS_TARGET_AGNOS
 
 enum ShmAbi {
-    SYS_MEMFD_CREATE = 319;
-    SYS_FTRUNCATE    = 77;
-    SYS_MMAP9        = 9;
-    SYS_MUNMAP11     = 11;
     MFD_CLOEXEC      = 1;
     SHM_PROT_RW      = 3;        # PROT_READ|PROT_WRITE
     SHM_MAP_SHARED   = 1;
@@ -62,10 +58,10 @@ fn shm_create(w, h): i64 {
     if (h != 0) { if (bsize / h != stride) { return 0; } }
     var psize = bsize * 2;
     if (psize < bsize) { return 0; }
-    var fd = syscall(SYS_MEMFD_CREATE, "doom-wl", MFD_CLOEXEC);
+    var fd = sys_memfd_create("doom-wl", MFD_CLOEXEC);
     if (fd < 0) { return 0; }
-    if (syscall(SYS_FTRUNCATE, fd, psize) < 0) { sys_close(fd); return 0; }
-    var ptr = syscall(SYS_MMAP9, 0, psize, SHM_PROT_RW, SHM_MAP_SHARED, fd, 0);
+    if (sys_ftruncate(fd, psize) < 0) { sys_close(fd); return 0; }
+    var ptr = syscall(SYS_MMAP, 0, psize, SHM_PROT_RW, SHM_MAP_SHARED, fd, 0);
     if (ptr == (0 - 1)) { sys_close(fd); return 0; }
     if (ptr < 0) { if (ptr > (0 - 4096)) { sys_close(fd); return 0; } }
     shm_fd = fd; shm_base = ptr; shm_ptr0 = ptr; shm_ptr1 = ptr + bsize;
@@ -98,7 +94,7 @@ fn shm_resize(w, h): i64 {
         if (wl_boid0 != 0) { wl__req0(wl_boid0, OP_BUFFER_DESTROY); }
         if (wl_boid1 != 0) { wl__req0(wl_boid1, OP_BUFFER_DESTROY); }
         if (shm_pool != 0) { wl__req0(shm_pool, OP_POOL_DESTROY); }
-        if (shm_base != 0) { syscall(SYS_MUNMAP11, shm_base, shm_cap); shm_base = 0; }
+        if (shm_base != 0) { syscall(SYS_MUNMAP, shm_base, shm_cap); shm_base = 0; }
         if (shm_fd >= 0)   { sys_close(shm_fd); shm_fd = 0 - 1; }
         return shm_create(w, h);
     }

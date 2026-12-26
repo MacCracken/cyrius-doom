@@ -48,6 +48,26 @@ include "src/sprite.cyr"
 # main.cyr only). Never reached here (lockstep_on stays 0); stubbed so the
 # build has no undefined function.
 fn lockstep_emit(): i64 { return 0; }
+# The other cross-module calls of the (compiled but unreached) player/things code,
+# as in fuzz_weapon.cyr. The column decoder touches none of them.
+fn sound_pistol(): i64 { return 0; }
+fn sound_shotgun(): i64 { return 0; }
+fn sound_plasma(): i64 { return 0; }
+fn sound_explode(): i64 { return 0; }
+fn sound_weapon_dry(): i64 { return 0; }
+fn sound_player_pain(): i64 { return 0; }
+fn sound_monster_pain(): i64 { return 0; }
+fn sound_monster_die(): i64 { return 0; }
+fn sound_item_pickup(): i64 { return 0; }
+fn audio_play_name(lump_name): i64 { return 0; }
+fn audio_play_at(lump_name, sx, sy): i64 { return 0; }
+fn level_add_kill(): i64 { return 0; }
+fn level_add_item(): i64 { return 0; }
+fn level_exit_normal(): i64 { return 0; }
+fn tick_get_count(): i64 { return 0; }
+fn doors_walk_trigger(ox, oy, nx, ny): i64 { return 0; }
+fn boss_death_check(idx): i64 { return 0; }
+fn monster_cross_teleports(idx, ox, oy, nx, ny): i64 { return 0; }
 
 var _fz_state = 0x5DEECE66D2A9F1B3;
 

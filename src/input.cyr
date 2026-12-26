@@ -59,6 +59,28 @@ var game_screen = 0;
 # doom decodes (Enter is 0x0A, so it cannot be the separator).
 enum LockstepSync { LS_SYNC = 31; }
 
+# poll(2) event bits, the same in `events` and `revents`.
+enum PollBits { POLL_IN = 1; POLL_HUP = 16; }
+
+# Wait up to `ms` milliseconds (0 = do not wait, -1 = no limit) for input on `fd`.
+# Returns the revents bits (POLL_IN, POLL_HUP, ..), 0 when the time ran out, or -errno.
+# The stdlib's fd_wait_ready answers 1 for data and for a hang-up alike, and both callers
+# must tell the two apart. agnos has no poll and neither caller runs there.
+# struct pollfd = { i32 fd; i16 events; i16 revents }: the two i16 go as one u32 at +4.
+fn input_wait(fd, ms): i64 {
+    #ifdef CYRIUS_TARGET_AGNOS
+    return 0 - 38;                               # ENOSYS
+    #endif
+    #ifndef CYRIUS_TARGET_AGNOS
+    var pfd[8];
+    store32(&pfd, fd);
+    store32(&pfd + 4, POLL_IN);                  # revents = 0
+    var n = syscall(SYS_POLL, &pfd, 1, ms);
+    if (n < 0) { return n; }
+    return (load32(&pfd + 4) >> 16) & 0xFFFF;    # 0 when the time ran out
+    #endif
+}
+
 enum InputBit {
     INP_FORWARD = 1;
     INP_BACKWARD = 2;
@@ -169,7 +191,7 @@ fn input_enable_raw_mode(): i64 {
     return 0;
     #endif
     # Save original termios
-    syscall(16, 0, TCGETS, &orig_termios);
+    sys_ioctl(0, TCGETS, &orig_termios);
 
     # Copy to modify
     var raw[64];
@@ -199,7 +221,7 @@ fn input_enable_raw_mode(): i64 {
     store8(&raw + 22, 0);   # c_cc[VTIME]
 
     # Apply
-    syscall(16, 0, TCSETS, &raw);
+    sys_ioctl(0, TCSETS, &raw);
 
     # Belt-and-suspenders: force fd 0 itself non-blocking via fcntl. VMIN=0 only
     # affects a real tty whose TCSETS succeeded; if stdin is a pipe / FIFO /
@@ -210,11 +232,8 @@ fn input_enable_raw_mode(): i64 {
     # O_NONBLOCK, read(0) returns -1/EAGAIN immediately when no byte is ready;
     # input_poll's `if (n > 0)` guard already treats that as "no input this
     # frame", so the world keeps ticking regardless of stdin type or tty state.
-    # fcntl=72, F_GETFL=3, F_SETFL=4, O_NONBLOCK=0x800 (Linux x86_64).
-    orig_stdin_flags = syscall(72, 0, 3, 0);   # F_GETFL (arg ignored, but fcntl takes 3)
-    var fl = orig_stdin_flags;
-    if (fl < 0) { fl = 0; orig_stdin_flags = 0; }
-    syscall(72, 0, 4, fl | 0x800);             # F_SETFL, flags | O_NONBLOCK
+    orig_stdin_flags = fd_set_nonblocking(0);  # the flags to put back at exit
+    if (orig_stdin_flags < 0) { orig_stdin_flags = 0; }
 
     raw_mode_active = 1;
     return 0;
@@ -226,8 +245,8 @@ fn input_disable_raw_mode(): i64 {
     return 0;
     #endif
     if (raw_mode_active == 1) {
-        syscall(16, 0, TCSETS, &orig_termios);
-        syscall(72, 0, 4, orig_stdin_flags);   # F_SETFL: restore the shell's blocking mode
+        sys_ioctl(0, TCSETS, &orig_termios);
+        fd_restore_flags(0, orig_stdin_flags);   # the shell's blocking mode
         raw_mode_active = 0;
     }
     return 0;
@@ -356,25 +375,19 @@ fn doom_evdev_to_key(ev): i64 {
     return 0 - 1;
 }
 
-# Non-blocking Wayland input drain. poll(7)-gates wl_fd so wl_pump's blocking
+# Non-blocking Wayland input drain. poll-gates wl_fd so wl_pump's blocking
 # read never stalls the 35 Hz tick between compositor events (the class of the
 # 0.29.1 stdin O_NONBLOCK fix). Latches key_state on real up/down; clears all
 # latches on focus loss (F6 — held keys would otherwise stick after alt-tab).
-# pollfd = {i32 fd@0; i16 events@4; i16 revents@6}; events+revents packed as one
-# u32 at +4 (events=POLLIN=1 low half, revents high half) to avoid store16.
 var wl_kr[24];   # key record scratch: 3 i64 (code, val, mods) = 24 BYTES
 fn input_poll_wayland(): i64 {
     input_flags = 0;
-    var pfd[8];               # struct pollfd = fd(4) + events(2) + revents(2)
-    store32(&pfd, wl_fd);
     var guard = 0;
     while (guard < 64) {
-        store32(&pfd + 4, 1);                    # events=POLLIN(1), revents=0
-        var pr = syscall(7, &pfd, 1, 0);         # SYS_poll, 0 ms timeout (non-blocking)
-        if (pr <= 0) { guard = 64; }
+        var revents = input_wait(wl_fd, 0);      # 0 ms: do not wait
+        if (revents <= 0) { guard = 64; }
         else {
-            var revents = (load32(&pfd + 4) >> 16) & 0xFFFF;
-            if ((revents & 1) == 0) { guard = 64; }
+            if ((revents & POLL_IN) == 0) { guard = 64; }
             else {
                 var ev = win_poll_events(1);         # one read + dispatch
                 if ((ev & WIN_EV_CLOSE) != 0) { input_quit = 1; }
@@ -501,26 +514,22 @@ fn lockstep_read(bufp, cap): i64 {
     if (lockstep_emit() != 0) { input_quit = 1; return 0; }
     var got = 0;
     var tmp[64];
-    var pfd[8];
     while (1 == 1) {
-        store32(&pfd, 0);                                    # fd 0
-        store32(&pfd + 4, 1);                                # events = POLLIN, revents = 0
-        var pr = syscall(7, &pfd, 1, 0 - 1);
-        if (pr < 0) {
-            if (pr == 0 - 4) { continue; }                   # EINTR
+        var rev = input_wait(0, 0 - 1);                      # stdin, as long as it takes
+        if (rev < 0) {
+            if (rev == 0 - 4) { continue; }                  # EINTR
             input_quit = 1; return got;
         }
-        var rev = (load32(&pfd + 4) >> 16) & 0xFFFF;
-        if ((rev & 1) == 0) {                                # no POLLIN: HUP / ERR / NVAL
+        if ((rev & POLL_IN) == 0) {                          # no POLLIN: HUP / ERR / NVAL
             input_quit = 1; return got;
         }
-        var r = syscall(0, 0, &tmp, 64);
+        var r = sys_read(0, &tmp, 64);
         if (r < 0) {
             if (r == 0 - 11 || r == 0 - 4) { continue; }     # EAGAIN / EINTR
             input_quit = 1; return got;
         }
         if (r == 0) {
-            if ((rev & 0x10) != 0) { input_quit = 1; return got; }   # POLLHUP: gone
+            if ((rev & POLL_HUP) != 0) { input_quit = 1; return got; }   # gone
             continue;
         }
         for (var k = 0; k < r; k += 1) {
@@ -532,6 +541,7 @@ fn lockstep_read(bufp, cap): i64 {
     return got;
 }
 
+#io
 fn input_poll(): i64 {
     input_flags = 0;
 
@@ -554,7 +564,7 @@ fn input_poll(): i64 {
     if (key_made == 0) { key_made = alloc(2048); }
     for (var ag_c = 0; ag_c < 256; ag_c += 1) { store64(key_made + ag_c * 8, 0); }
     var ag_buf[64];
-    var ag_n = syscall(42, &ag_buf, 64);
+    var ag_n = sys_kbscan(&ag_buf, 64);
     var ag_i = 0;
     var ag_ext = ag_ext_prefix;                     # F-U6: carry a dangling 0xE0 from last poll
     var ag_skip = ag_pause_skip;                     # carry a mid-Pause-sequence swallow
@@ -626,7 +636,7 @@ fn input_poll(): i64 {
     var buf[32];
     var n = 0;
     if (lockstep_on == 1) { n = lockstep_read(&buf, 32); }
-    else { n = syscall(0, 0, &buf, 32); }
+    else { n = sys_read(0, &buf, 32); }
 
     if (n > 0) {
         var pos = 0;

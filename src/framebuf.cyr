@@ -15,15 +15,10 @@ enum Screen {
 # resolution is almost never 320x200. Blitting a tightly-packed
 # 320-wide block straight to /dev/fb0 tiles horizontally and
 # collapses into the top band of a real display (the v0.27.3 bug).
-# SYS_LSEEK is deliberately NOT redefined here: the stdlib carries it in every
-# syscall peer (Linux #8, aarch64 #62, macos #8, agnos #58), and a local copy of
-# the Linux number silently overrode the agnos one — where #8 is `dup`, not
-# `lseek`. Unreachable today (the --agnos paths of framebuf_init/framebuf_flip
-# both return before the fb0 code), but cycc 6.4.78's duplicate-symbol
-# diagnostic flagged it, and it is one edit away from issuing dup() on agnos.
-# SYS_IOCTL below matches the Linux peer exactly and agnos defines no ioctl.
+# No syscall number is defined or written out here, or in any other file of src/: the
+# stdlib names them per target, and a local copy overrides its number everywhere. A
+# local SYS_LSEEK once put the Linux 8 over the agnos 58, and 8 is `dup` there.
 enum FbIoctl {
-    SYS_IOCTL              = 16;
     FBIOGET_VSCREENINFO    = 0x4600;   # fb_var_screeninfo
     FBIOGET_FSCREENINFO    = 0x4602;   # fb_fix_screeninfo
     # fb_var_screeninfo field offsets (u32 each)
@@ -99,7 +94,7 @@ fn framebuf_init(): i64 {
     # fmt@16 flags@20}; pixels reach the screen via blit(#39), not /dev/fb0.
     var fbi = alloc(24);
     memset(fbi, 0, 24);
-    syscall(38, fbi, 24);
+    sys_fbinfo(fbi, 24);
     fb_xres  = load32(fbi + 0);
     fb_yres  = load32(fbi + 4);
     fb_pitch = load32(fbi + 8);
@@ -173,8 +168,8 @@ fn framebuf_init(): i64 {
     memset(vinfo, 0, FB_VINFO_SIZE);
     memset(finfo, 0, FB_FINFO_SIZE);
 
-    var rv = syscall(SYS_IOCTL, fb_fd, FBIOGET_VSCREENINFO, vinfo);
-    var rf = syscall(SYS_IOCTL, fb_fd, FBIOGET_FSCREENINFO, finfo);
+    var rv = sys_ioctl(fb_fd, FBIOGET_VSCREENINFO, vinfo);
+    var rf = sys_ioctl(fb_fd, FBIOGET_FSCREENINFO, finfo);
     if (rv < 0) { rv = 0; }
     if (rf < 0) { rf = 0; }
 
@@ -258,6 +253,7 @@ fn framebuf_clear(color): i64 {
     return 0;
 }
 
+#inline
 fn framebuf_get_pixel(x, y): i64 {
     if (x < 0) { return 0; }
     if (y < 0) { return 0; }
@@ -266,6 +262,7 @@ fn framebuf_get_pixel(x, y): i64 {
     return load8(screen_buf + y * SCREEN_WIDTH + x);
 }
 
+#inline
 fn framebuf_pixel(x, y, color): i64 {
     if (x < 0) { return 0; }
     if (y < 0) { return 0; }
@@ -427,6 +424,7 @@ fn framebuf_present_wayland(): i64 {
 }
 #endif
 
+#io
 fn framebuf_flip(): i64 {
     #ifdef CYRIUS_TARGET_AGNOS
     if (present_mode == PM_SETU) { return framebuf_present_setu(); }   # windowed on the desktop
@@ -436,7 +434,7 @@ fn framebuf_flip(): i64 {
         # pixel to a scale x scale block (agnos 1.44.20). On an OLDER kernel the scale
         # bits are simply ignored (unscaled 320x200 at the centered offset — degraded
         # but harmless); ship this doom with kernel >= 1.44.20.
-        syscall(39, fb_buf, SCREEN_WIDTH, SCREEN_HEIGHT,
+        sys_blit(fb_buf, SCREEN_WIDTH, SCREEN_HEIGHT,
           (fb_scale << 32) | (fb_yoff << 16) | fb_xoff);
     }
     return 0;
@@ -451,7 +449,7 @@ fn framebuf_flip(): i64 {
         framebuf_blit();
         var rows = SCREEN_HEIGHT * fb_scale;
         if (fb_yoff + rows > fb_yres) { rows = fb_yres - fb_yoff; }
-        syscall(SYS_LSEEK, fb_fd, fb_yoff * fb_pitch, 0);
+        sys_lseek(fb_fd, fb_yoff * fb_pitch, 0);
         file_write(fb_fd, fb_buf + fb_yoff * fb_pitch, rows * fb_pitch);
     } else {
         # No framebuffer — write PPM for viewer bridge
@@ -465,6 +463,7 @@ fn framebuf_flip(): i64 {
 # a PPM every frame (audit F-S4).
 var ppm_row_buf = 0;
 
+#io
 fn framebuf_write_ppm(path): i64 {
     # O_CREAT|O_WRONLY|O_TRUNC|O_NOFOLLOW (0x41 | 0x200 | 0x20000). O_TRUNC drops
     # any stale trailing bytes from a pre-existing larger file; O_NOFOLLOW refuses

@@ -14,8 +14,9 @@ python3 scripts/playthrough/playthrough.py build/doom wad/DOOM1.WAD --map E1M5 -
 
 Exit status 0 means the target was reached. A death restarts the map from a
 pistol start, as it does in play, and the run goes on; `--max-deaths N`
-(default 6) ends it at the (N+1)th death on one map. The summary table counts
-every death. `--out DIR` (default
+(default 6) ends it at the (N+1)th death on one map, and `--max-ticks N`
+(default two hours of play) ends a run that is going nowhere. The summary table
+counts every death. `--out DIR` (default
 `build/playthrough`) gets `run.log` (every decision the bot made, plus a status
 line every 3 s), `doom.log` (the engine's own log) and one PNG per map showing
 the path the player actually walked. Python 3, stdlib only; the WAD is the only
@@ -76,7 +77,7 @@ needs as sub-steps. That is how it gets out of a room a door closed behind it
   use, AI, collision) changes it, so the run is a gate to re-run, not a
   recording to replay.
 - Ammo is tighter than in vanilla: monster drops and the backpack are not in
-  the engine yet (roadmap v0.37.2), so the map's own ammo is all there is. The
+  the engine yet (roadmap v0.37.3), so the map's own ammo is all there is. The
   bot conserves it (the chainsaw for melee monsters, bullets for zombiemen,
   shells for what needs them) and walks further for ammo when low.
 - Linux tty input only. Wayland, AGNOS and the menu's own key handling are not

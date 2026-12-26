@@ -48,6 +48,7 @@ fn p_random_range(n): i64 {
 # (linear in r) was off by up to ~11 units (~3.9 deg) mid-octant: monster
 # chase headings wobbled, and exact-aim rays whiffed past ~350 units
 # (lateral error > thing radius). 0.273 rad = 44.492 units = 2915838 in 16.16.
+#pure
 fn atan_octant(r): i64 {
     var quad = fixed_mul(r, 65536 - r);
     var units = 128 * r + fixed_mul(2915838, quad);
@@ -115,6 +116,7 @@ fn tables_init(): i64 {
 # ================================================================
 # atan2 approximation: returns angle index 0..1023
 # ================================================================
+#pure
 fn fixed_atan2(y, x): i64 {
     var ax = fixed_abs(x);
     var ay = fixed_abs(y);
@@ -161,16 +163,19 @@ fn fixed_atan2(y, x): i64 {
 # Trig functions (use sine_table)
 # ================================================================
 
+#pure
 fn fixed_sin(ang): i64 {
     var idx = angle_normalize(ang);
     return load64(sine_table + idx * 8);
 }
 
+#pure
 fn fixed_cos(ang): i64 {
     var idx = angle_normalize(ang + ANG90);
     return load64(sine_table + idx * 8);
 }
 
+#pure
 fn fixed_tan(ang): i64 {
     var c = fixed_cos(ang);
     if (c == 0) { return FIXED_MAX; }

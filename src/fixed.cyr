@@ -23,13 +23,28 @@ enum Angle {
 # included before this file). Sharing the definition keeps the two copies
 # from drifting and avoids the duplicate-symbol error on 0.26.0+.
 
+# `#inline` on the one-liners here, on the map_* / thing_* getters and on the pixel
+# helpers copies the body into each caller (cyrius 6.7.23 takes up to 6 parameters
+# and 64 tokens). Past that limit the compiler only warns and calls the function
+# again; CI fails on that warning.
+# A `#pure` function (the lookup math) that calls an `#io` one warns, which fails CI
+# too. That is all the compiler checks: the call must be direct and the callee marked.
+# `#io` is on eight functions: framebuf_flip, framebuf_write_ppm, input_poll,
+# tick_get_time_ns, tick_wait, audio_tick, wad_pread and ls_flush. A raw syscall, a
+# stdlib call (sys_write, println) or another function of doom that reaches the kernel
+# passes in a `#pure` one without a warning.
+
+#inline
 fn fixed_from_int(n): i64 { return n << 16; }
+#inline
 fn fixed_to_int(f): i64 { return ((f) >>> (16)); }
 
+#inline
 fn fixed_mul(a, b): i64 {
     return ((a * b) >>> (16));
 }
 
+#inline
 fn fixed_div(a, b): i64 {
     # Sign-aware saturation on divide-by-zero (RC-G8/L10): +MAX regardless of
     # a's sign flipped the result's direction for negative numerators.
@@ -40,24 +55,32 @@ fn fixed_div(a, b): i64 {
     return (a << 16) / b;
 }
 
+#inline
 fn fixed_abs(f): i64 {
     if (f < 0) { return -f; }
     return f;
 }
 
+#inline
 fn fixed_min(a, b): i64 { if (a < b) { return a; } return b; }
+#inline
 fn fixed_max(a, b): i64 { if (a > b) { return a; } return b; }
 
+#inline
 fn fixed_clamp(f, lo, hi): i64 {
     if (f < lo) { return lo; }
     if (f > hi) { return hi; }
     return f;
 }
 
+#inline
 fn angle_normalize(ang): i64 { return ang & ANG_MASK; }
+#inline
 fn angle_add(a, b): i64 { return (a + b) & ANG_MASK; }
+#inline
 fn angle_sub(a, b): i64 { return (a - b) & ANG_MASK; }
 
+#pure
 fn fixed_approx_dist(dx, dy): i64 {
     var adx = fixed_abs(dx);
     var ady = fixed_abs(dy);
@@ -70,6 +93,7 @@ fn fixed_approx_dist(dx, dy): i64 {
 # units (a seg delta is <= 65535, so the sum < 2^33 — far inside i64); passing
 # 16.16 deltas would square a 2^31 value to 2^62 and is NOT supported here.
 # n < 0 returns 0; n in {0,1} returns n.
+#pure
 fn isqrt(n): i64 {
     if (n < 2) { if (n < 0) { return 0; } return n; }
     var x = n;
@@ -81,6 +105,7 @@ fn isqrt(n): i64 {
     return x;
 }
 
+#inline
 fn fixed_lerp(a, b, t): i64 {
     return a + fixed_mul(t, b - a);
 }
