@@ -1,5 +1,8 @@
 # Proposal — v0.33.0 native Wayland window backend (desktop rendering)
 
+> ⛔ **History (2026-12-29).** This client is gone: DOOM's window comes from cylander, on Wayland and on aethersafha. The proposal
+> stays as the record of how the first one was made.
+>
 > **Status**: **bites 1 + 2 landed** (2026-07-08/09). Bite 1 (committed): the four platform files + seam wired
 > behind `present_mode`; `--wayland` opens a window presenting the real integer-scaled frame with full keyboard
 > (movement/weapons/quit) + clean close. Bite 2 (uncommitted): **double-buffering** — two wl_buffers ping-ponged

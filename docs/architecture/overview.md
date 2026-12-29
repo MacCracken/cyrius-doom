@@ -9,7 +9,7 @@
 4. Flat rendering (row-by-row, perspective-mapped 64x64 textures)
 5. Sprites (back-to-front, scaled, clipped to wall columns)
 6. Status bar (HUD overlay: health, ammo, armor, face, keys)
-7. Framebuffer flip (palette → BGRA conversion, write to /dev/fb0)
+7. Framebuffer flip (palette → BGRA conversion, into the window, or to the whole screen without a desktop)
 ```
 
 All coordinates are 16.16 fixed-point. `asr()` used for all signed right shifts (Cyrius >> is logical).
@@ -72,7 +72,7 @@ while (running) {
     render_frame()        → BSP → walls → visplane spans
     sprite_render_all()   → sort + draw thing sprites
     status_render()       → HUD overlay
-    framebuf_flip()       → palette→BGRA, write /dev/fb0
+    framebuf_flip()       → palette→BGRA, into the window or to /dev/fb0
     tick_wait()           → nanosleep to 28.57ms boundary
 }
 ```

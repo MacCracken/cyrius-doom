@@ -77,7 +77,7 @@ needs as sub-steps. That is how it gets out of a room a door closed behind it
   use, AI, collision) changes it, so the run is a gate to re-run, not a
   recording to replay.
 - Ammo is tighter than in vanilla: monster drops and the backpack are not in
-  the engine yet (roadmap v0.37.3), so the map's own ammo is all there is. The
+  the engine yet (roadmap v0.37.4), so the map's own ammo is all there is. The
   bot conserves it (the chainsaw for melee monsters, bullets for zombiemen,
   shells for what needs them) and walks further for ammo when low.
 - Linux tty input only. Wayland, AGNOS and the menu's own key handling are not

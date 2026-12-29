@@ -15,12 +15,10 @@ include "lib/bsp.cyr"
 include "src/fixed.cyr"
 include "src/tables.cyr"
 include "src/wad.cyr"
-# Wayland backend (v0.33.0) — framebuf.cyr/input.cyr reference win_*/present_mode
-# in their #ifndef-AGNOS branches, so the (Linux) test build needs these too.
-include "src/platform/wayland/wire.cyr"
-include "src/platform/wayland/client.cyr"
-include "src/platform/wayland/shm.cyr"
-include "src/platform/window.cyr"
+# framebuf.cyr and input.cyr use the window (cylander), so this build needs it too, with setu and takhti before it.
+include "vendor/setu.cyr"
+include "vendor/takhti.cyr"
+include "vendor/cylander.cyr"
 include "src/framebuf.cyr"
 include "src/map.cyr"
 include "src/texture.cyr"
@@ -1392,87 +1390,6 @@ fn main() {
         if (music_render_sample() != 0) { iso_post += 1; }
     }
     assert_eq(iso_post, 0, "stopped music renders pure silence (audio-test SFX-only)");
-
-    # ============================================================
-    test_group("wayland: wire codec byte layout (v0.33.0, headless)");
-    # ============================================================
-    # The pure wire.cyr codec is the one Wayland piece CI can exercise without a
-    # compositor. Assert the wire-format math the whole client depends on.
-    var wbuf = alloc(64);
-    # header: word0 = object id; word1 = (size<<16)|(opcode&0xFFFF)
-    wire_hdr_put(wbuf, 5, 3, 12);
-    assert_eq(wire_msg_id(wbuf), 5, "wire header object id");
-    assert_eq(wire_msg_op(wbuf), 3, "wire header opcode");
-    assert_eq(wire_msg_size(wbuf), 12, "wire header size");
-    assert_eq(load32(wbuf + 4), (12 << 16) | 3, "wire word1 = (size<<16)|opcode");
-    # string arg: u32 len(=strlen+1 incl NUL), bytes+NUL, padded to 4.
-    var woff = wire_put_str(wbuf, 8, "wl_shm", 6);   # "wl_shm" = 6 chars -> L=7 -> pad to 8
-    assert_eq(load32(wbuf + 8), 7, "wire string length = strlen+1 (incl NUL)");
-    assert_eq(load8(wbuf + 12 + 6), 0, "wire string NUL-terminated");
-    assert_eq(woff, 8 + 4 + 8, "wire string advances 4 + pad4(L)");
-    assert_eq(wire_str_next(8, 7), 8 + 4 + 8, "wire_str_next matches (pad 7->8)");
-    # exact-multiple-of-4 string: "wxyz" -> L=5 -> pad to 8
-    wire_put_str(wbuf, 8, "wxyz", 4);
-    assert_eq(wire_str_next(8, wire_str_len(wbuf, 8)), 8 + 4 + 8, "wire_str_next pad (L=5 -> 8)");
-    # u32 writer advances 4.
-    assert_eq(wire_put_u32(wbuf, 8, 0xABCD), 12, "wire_put_u32 advances 4");
-    assert_eq(load32(wbuf + 8), 0xABCD, "wire_put_u32 stores value");
-
-    # ============================================================
-    test_group("wayland: wl__parse bounds untrusted registry (v0.33.0, headless)");
-    # ============================================================
-    # The wire parser is an untrusted-input boundary. A malformed wl_registry.global
-    # claiming a huge string length must be rejected without reading past wl_rbuf
-    # (the P(-1) hardening). Drive wl__parse against crafted bytes — no compositor.
-    wl_rbuf = alloc(8192 + 64);
-    wl_reg_id = 2;
-    # Well-formed wl_registry.global for "wl_shm": id=2, op=0, name=5, len=7,
-    # "wl_shm\0" (pad 8), version=1; total size = 28.
-    store32(wl_rbuf, 2);
-    store32(wl_rbuf + 4, (28 << 16) | 0);
-    store32(wl_rbuf + 8, 5);          # name
-    store32(wl_rbuf + 12, 7);         # strlen (incl NUL)
-    memcpy(wl_rbuf + 16, "wl_shm", 6);
-    store8(wl_rbuf + 22, 0);
-    store32(wl_rbuf + 24, 1);         # version
-    wl_gn_shm = 0;
-    wl_rlen = 28;
-    wl__parse();
-    assert_eq(wl_gn_shm, 5, "well-formed registry global binds wl_shm name");
-    # Malformed: same header but a huge string length. Must be rejected, no bind,
-    # no OOB read/crash.
-    store32(wl_rbuf, 2);
-    store32(wl_rbuf + 4, (28 << 16) | 0);
-    store32(wl_rbuf + 8, 9);
-    store32(wl_rbuf + 12, 0xFFFF);    # hostile length >> message size
-    store32(wl_rbuf + 24, 1);
-    wl_gn_shm = 0; wl_gn_comp = 0; wl_gn_xdg = 0; wl_gn_seat = 0;
-    wl_rlen = 28;
-    wl__parse();
-    assert_eq(wl_gn_shm, 0, "malformed registry global rejected (no bind, no OOB)");
-    assert_eq(wl_gn_comp, 0, "malformed global sets no compositor");
-    # A message claiming size < 8 aborts the parse safely.
-    store32(wl_rbuf, 2);
-    store32(wl_rbuf + 4, (4 << 16) | 0);   # size = 4 (< 8)
-    wl_rlen = 8;
-    assert_eq(wl__parse(), 0 - 1, "size<8 message aborts parse (returns -1)");
-
-    # ============================================================
-    # window: compositor-size clamp (v0.33.4, M-1/P-6, headless)
-    # framebuf_present_wayland blits a fixed 320x200 frame, so the shm buffer must
-    # never be smaller (M-1 crash) nor overflow-huge (P-6). win__clamp_size floors
-    # to 320x200 and caps to WIN_MAX on both axes.
-    # ============================================================
-    test_group("window: compositor size clamp (M-1/P-6)");
-    var c1w, c1h = win__clamp_size(300, 150);
-    assert_eq(c1w, 320, "sub-min width floored to 320 (M-1)");
-    assert_eq(c1h, 200, "sub-min height floored to 200 (M-1)");
-    var c2w, c2h = win__clamp_size(640, 400);
-    assert_eq(c2w, 640, "in-range width kept");
-    assert_eq(c2h, 400, "in-range height kept");
-    var c3w, c3h = win__clamp_size(2000000000, 2000000000);
-    assert_eq(c3w, 16384, "overflow-huge width capped to WIN_MAX (P-6)");
-    assert_eq(c3h, 16384, "overflow-huge height capped to WIN_MAX (P-6)");
 
     # ============================================================
     test_group("BSP: node cycle rejection (0.33.8 HIGH, pre-PWAD)");

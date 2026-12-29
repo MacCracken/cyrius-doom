@@ -439,6 +439,7 @@ fn menu_tick(): i64 {
 
 # 1 when a quit request survives menu_tick on a screen where it means leave the game.
 fn menu_should_exit(): i64 {
+    if (input_closed == 1) { return 1; }         # there is no window to show another screen in
     if (input_quit != 1) { return 0; }
     if (menu_screen == MENU_TITLE) { return 1; }
     if (menu_screen == MENU_MAIN) { return 1; }

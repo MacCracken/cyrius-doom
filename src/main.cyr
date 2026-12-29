@@ -19,25 +19,13 @@ include "vendor/vani-core.cyr"
 include "src/fixed.cyr"
 include "src/tables.cyr"
 include "src/wad.cyr"
-# Wayland desktop backend (v0.33.0) — sovereign wl protocol, no libwayland, no
-# new deps. All four files are #ifndef CYRIUS_TARGET_AGNOS (the microkernel has
-# no AF_UNIX/sendmsg). Dependency order: wire (pure codec) -> client (uses
-# wire_*) -> shm (uses client) -> window (seam, uses all). Before framebuf.cyr:
-# framebuf_flip's Wayland branch calls win_present_*.
-include "src/platform/wayland/wire.cyr"
-include "src/platform/wayland/client.cyr"
-include "src/platform/wayland/shm.cyr"
-include "src/platform/window.cyr"
-# AGNOS desktop backend — present as a WINDOW to the aethersafha compositor over setu
-# (the OS-agnostic twin of the Wayland block above). vendor/setu.cyr = the setu client
-# API; setu_present.cyr = doom's setu shell. Both BEFORE framebuf.cyr / input.cyr, which
-# call doom_setu_*. Vendored (like bsp/vani-core) to keep setu's own deps off doom's
-# tree. Refresh: copy setu's dist/setu.cyr, byte for byte, on a setu release. (Provenance:
-# setu 0.9.2.)
-#ifdef CYRIUS_TARGET_AGNOS
+# cylander — the window, on Wayland and on AGNOS's desktop, aethersafha, with the two it calls: setu, aethersafha's
+# protocol, and takhti, its clipboard. Before framebuf.cyr and input.cyr, which are its two users. Vendored like vani,
+# to keep their own dependencies off doom's tree. Refresh: copy each one's dist/ file at its tag, byte for byte,
+# setu and takhti at the tags cylander's cyrius.cyml names. (Provenance: cylander 0.2.1, setu 0.10.0, takhti 0.1.0.)
 include "vendor/setu.cyr"
-include "src/setu_present.cyr"
-#endif
+include "vendor/takhti.cyr"
+include "vendor/cylander.cyr"
 include "src/framebuf.cyr"
 include "src/map.cyr"
 include "src/texture.cyr"
@@ -156,6 +144,9 @@ fn boot_init(wad_path): i64 {
 
 # Portable process exit: SYS_EXIT is 0 on agnos and 60 on Linux.
 fn doom_exit(code): i64 {
+    # Here and not only after the game: the start and the menu end the program as well, and over setu on Linux a
+    # window's pixels are a file, which would stay.
+    if (fb_win != 0) { cyl_close(fb_win); fb_win = 0; }
     syscall(SYS_EXIT, code);
     return 0;
 }
@@ -170,7 +161,7 @@ fn doom_main(): i64 {
     # non-identity arena top (0x3FC00000); no warm-up needed.
     alloc_init();
     args_init();
-    sakshi_info("cyrius-doom v0.37.1", 19);
+    sakshi_info("cyrius-doom v0.37.2", 19);
 
     # WAD path: argv[1] on Linux. On agnos, agnsh `run /bin/doom` passes no argv
     # beyond the path, so default to /DOOM1.WAD (staged on the ext2 root).
@@ -213,19 +204,14 @@ fn doom_main(): i64 {
     }
     sakshi_info("wad loaded", 10);
 
-    # Resolve the display backend BEFORE framebuf_init (F1): the mode must be
-    # known so init opens the right surface — a Wayland window must NOT pop up
-    # during --ppm/--ppm-menu screenshot runs. --wayland-probe is a diagnostic
-    # that lists the compositor's globals and exits. This Linux block picks
-    # PM_WAYLAND/PM_FB0/PM_PPM; the AGNOS block just below picks PM_SETU (desktop)
-    # vs PM_FB0 (fullscreen), so present_mode is resolved on both platforms.
+    # Where the frames go, BEFORE framebuf_init (F1): the mode must be known so that init opens the right surface, and a
+    # window must NOT pop up during --ppm/--ppm-menu screenshot runs.
     #ifndef CYRIUS_TARGET_AGNOS
-    var wl_probe_mode = 0; var force_fb0 = 0; var force_wl = 0; var want_ppm = 0;
+    var force_fb0 = 0; var force_win = 0; var want_ppm = 0;
     for (var di = 2; di < argc(); di += 1) {
         var da = argv(di);
         if (streq(da, "--fb0") == 1) { force_fb0 = 1; }
-        if (streq(da, "--wayland") == 1) { force_wl = 1; }
-        if (streq(da, "--wayland-probe") == 1) { wl_probe_mode = 1; }
+        if (streq(da, "--wayland") == 1) { force_win = 1; }
         if (streq(da, "--ppm") == 1) { want_ppm = 1; }
         if (streq(da, "--ppm-menu") == 1) { want_ppm = 1; }
         if (streq(da, "--ppm-finale") == 1) { want_ppm = 1; }
@@ -241,28 +227,18 @@ fn doom_main(): i64 {
         want_ppm = 1;
         audio_headless = 1;
     }
-    if (wl_probe_mode == 1) {
-        wl_verbose = 1;
-        sakshi_info("wayland: probing globals", 24);
-        if (wl_connect() < 0) { sakshi_error("wayland: connect failed", 24); doom_exit(1); }
-        wl_get_registry(); wl_sync(); wl_dispatch();
-        wl_close();
-        doom_exit(0);
-    }
+    # cylander looks at SETU_SOCKET first, which names an aethersafha, and at Wayland then.
+    if (getenv("WAYLAND_DISPLAY") != 0 || getenv("SETU_SOCKET") != 0) { force_win = 1; }
+    present_mode = PM_FB0;
+    if (force_win == 1 && force_fb0 == 0) { present_mode = PM_WINDOW; }
     if (want_ppm == 1) { present_mode = PM_PPM; }
-    else { if (force_fb0 == 1) { present_mode = PM_FB0; }
-        else { if (force_wl == 1) { present_mode = PM_WAYLAND; }
-            else { if (getenv("WAYLAND_DISPLAY") != 0) { present_mode = PM_WAYLAND; }
-                else { present_mode = PM_FB0; } } } }
     #endif
 
     #ifdef CYRIUS_TARGET_AGNOS
-    # AGNOS: default to the sovereign DESKTOP (PM_SETU) — present as a window to the
-    # aethersafha compositor. framebuf_init downgrades to PM_FB0 (fullscreen framebuffer
-    # via blit#39) when no compositor answers, so this is safe headless. --fb0 forces
-    # fullscreen. (ag_ai: distinct name — the Linux selection block above is #ifndef'd
-    # out here, but keep the agnos-local naming discipline.)
-    present_mode = PM_SETU;
+    # AGNOS: a window of the desktop. framebuf_init takes the whole screen (blit#39) when doom was not started by one,
+    # so this is safe without a desktop. --fb0 forces it. (ag_ai: a name of its own — the Linux selection above is
+    # #ifndef'd out here, but keep the agnos-local naming discipline.)
+    present_mode = PM_WINDOW;
     for (var ag_ai = 2; ag_ai < argc(); ag_ai += 1) {
         if (streq(argv(ag_ai), "--fb0") == 1) { present_mode = PM_FB0; }
     }

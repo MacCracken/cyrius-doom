@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.2] - 2026-12-29 — a window on AGNOS's desktop, and its library
+
+DOOM is a window on AGNOS's desktop, and it was seen to be one. The window comes from
+[cylander](https://github.com/MacCracken/cylander) there and on Wayland, as in puka, jalwa, thoth and abacus. The game itself has
+not changed: every screenshot and monster trace compared with v0.37.1 is byte for byte the same.
+
+### Added
+
+- **On aethersafha the window has the size the desktop gives it**, with the picture at the largest whole scale in its middle. It opens
+  at 640 × 400. It was built to stay at 320 × 200.
+- **On Linux DOOM opens in aethersafha** where `$SETU_SOCKET` names one.
+
+### Fixed
+
+- **A tap on a key was lost in a window when it was shorter than a game tick**, 29 ms. Tab did not open the map then, and Q did
+  not quit. It counts for one tick now. The full-screen game on AGNOS has had this since v0.34.1.
+- **Closing the window on a menu screen ended the game only from the title or the main menu.** From the others it went one screen back,
+  as Esc does. It ends the game from every screen now, and so does a desktop that goes away.
+- **A start without a desktop says why there is no window** before the whole screen is used.
+
+### Changed
+
+- **cylander 0.2.1 and takhti 0.1.0 are vendored** beside setu, which moves 0.9.2 → 0.10.0, each byte for byte its tag's `dist/` file.
+  DOOM's own Wayland client and its setu backend are gone: `src/platform/` and `src/setu_present.cyr`, 910 lines. `framebuf.cyr`
+  opens the window and draws into it, `input.cyr` takes its keys, and both do it the same way on either desktop.
+- **`--wayland` means a window of whichever desktop there is**, and is still only needed where no variable names one.
+  **`--wayland-probe` is gone**: it listed what a compositor offers, for a client that is not here any more.
+- Playing E1M1 in a window takes about 4 % more processor cycles: the black border is drawn with every frame, where it was drawn once.
+- **Binary sizes**: plain 383,216 → **437,584 B**, release 262,792 → **304,512 B**, AGNOS 395,688 → **429,040 B**. Both desktops are in each
+  of them.
+
+### Worth knowing
+
+- **On aethersafha fire with F.** Ctrl fires as well, but while Ctrl is held that desktop hands on no other key, nor that one was
+  let go.
+- aethersafha does not have DOOM in its launcher yet.
+
+### Tests
+
+`tests/window.tcyr` is new, 60 assertions without a WAD: the picture at eight sizes to the pixel, frames and a new size over a real setu
+connection, held keys, taps, the keyboard going elsewhere, Esc, a closed window and a dead desktop. Of 14 breaks tried in the
+window code 13 were noticed, and the fourteenth was in a line that was not needed and is gone. The tests of the old Wayland wire format went with it;
+cylander has its own. `doom.tcyr` has 426 assertions without a WAD and 745 with one (447 and 766).
+
+Played on 2026-12-29. On aethersafha 0.18.7 and a plain agnos 1.59.0 kernel in QEMU, started by the desktop: the menu, walking, turning,
+firing, the map, maximized, closed. Started without a desktop there, the whole screen shows E1M1 as Linux draws it, 64,000 of 64,000
+blocks. On Hyprland 0.57.2 without a screen, beside v0.37.1: the same steps lead to the same place, and three sizes. The scripted
+playthrough reaches the finale in the same 148,119 ticks as in v0.37.1. Not played on AGNOS hardware, and not by a person.
+
 ## [0.37.1] - 2026-12-24 — cyrius 6.7.24, new bsp, vani and setu, and the held performance pass
 
 A toolchain, dependency and speed cut. A frame now takes 38% of the instructions it took in v0.37.0. No rendering or

@@ -40,12 +40,10 @@ include "lib/bsp.cyr"
 include "src/fixed.cyr"
 include "src/tables.cyr"
 include "src/wad.cyr"
-# framebuf.cyr references win_*/present_mode in its #ifndef-AGNOS branch, so
-# this (Linux) fuzz build needs the platform files too.
-include "src/platform/wayland/wire.cyr"
-include "src/platform/wayland/client.cyr"
-include "src/platform/wayland/shm.cyr"
-include "src/platform/window.cyr"
+# framebuf.cyr and input.cyr use the window (cylander), so this build needs it too, with setu and takhti before it.
+include "vendor/setu.cyr"
+include "vendor/takhti.cyr"
+include "vendor/cylander.cyr"
 include "src/framebuf.cyr"
 include "src/map.cyr"
 include "src/texture.cyr"

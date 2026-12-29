@@ -42,21 +42,17 @@ var pal_xrgb = 0;
 var fb_fd = -1;
 var pipe_fd = -1;
 
-# Runtime present backend. Resolved in doom_main BEFORE framebuf_init (F1) so a window
-# never opens during --ppm screenshot runs. Linux: PM_FB0 = /dev/fb0 (or PPM fallback),
-# PM_WAYLAND = native Wayland window, PM_PPM = screenshot mode (--ppm/--ppm-menu).
-# AGNOS: PM_SETU = a WINDOW on the aethersafha desktop (setu protocol — the OS-agnostic
-# twin of the Wayland path), else PM_FB0 = the raw framebuffer via blit#39 (fullscreen
-# fallback when no compositor answers, or forced with --fb0). present_mode is now LIVE
-# on agnos too — framebuf_init sets it after probing for a compositor.
-enum PresentMode { PM_FB0 = 0; PM_WAYLAND = 1; PM_PPM = 2; PM_SETU = 3; }
+# Where the frames go. Resolved in doom_main BEFORE framebuf_init (F1), so that a window never opens during --ppm
+# screenshot runs. PM_WINDOW = a window of the desktop, on Wayland or on aethersafha, both by cylander. PM_FB0 = the
+# whole screen: /dev/fb0 on Linux, blit#39 on AGNOS. It is also what is left when no window opens. PM_PPM = screenshots.
+enum PresentMode { PM_FB0 = 0; PM_WINDOW = 1; PM_PPM = 2; }
 var present_mode = 0;
 # v0.37.0 — `--lockstep` (src/lockstep.cyr): the playthrough harness's mode. Set
 # by main's Linux arg block only; read here (no present), in tick_wait (no sleep)
 # and in input_poll (record on fd 3, then block for the tick's keys).
 var lockstep_on = 0;
-# Wayland letterbox placement into the shm buffer (recomputed on resize).
-var wl_scale = 1; var wl_xoff = 0; var wl_yoff = 0;
+# The window (cylander), 0 while there is none.
+var fb_win = 0;
 
 # Real panel geometry (filled by framebuf_init via ioctl).
 var fb_xres   = 0;
@@ -77,19 +73,13 @@ fn framebuf_init(): i64 {
     # keeps the present paths safe if that order ever changes.
     if (pal_xrgb == 0) { framebuf_build_pal_lut(); }
 
-    #ifdef CYRIUS_TARGET_AGNOS
-    # DESKTOP first: try the aethersafha compositor and present as a WINDOW over setu.
-    # On success we render into fb_buf and hand it to setu_client_present each frame,
-    # skipping ALL the blit#39 fullscreen geometry below. On no-compositor (connect
-    # returns 0) downgrade to PM_FB0 and fall through to the raw-framebuffer path —
-    # the mirror of the Linux Wayland fallback (win_open fails -> PM_FB0).
-    if (present_mode == PM_SETU) {
-        if (doom_setu_open() != 0) {
-            fb_buf = alloc(SCREEN_WIDTH * SCREEN_HEIGHT * 4);   # 320x200 BGRA present buffer
-            return 0;
-        }
+    # The desktop first. Without a window the frames go to the whole screen, as below.
+    if (present_mode == PM_WINDOW) {
+        if (framebuf_window_open() == 1) { return 0; }
         present_mode = PM_FB0;
     }
+
+    #ifdef CYRIUS_TARGET_AGNOS
     # agnos fullscreen: geometry via fbinfo(#38) — 24-byte struct {w@0 h@4 pitch@8 bpp@12
     # fmt@16 flags@20}; pixels reach the screen via blit(#39), not /dev/fb0.
     var fbi = alloc(24);
@@ -131,26 +121,12 @@ fn framebuf_init(): i64 {
     # P-8: screenshot mode never presents to a panel, but it still opened
     # /dev/fb0 READ-WRITE, issued two ioctls, and allocated a panel-sized
     # scratch (fb_buf = pitch * yres — ~14 MB on a 2560x1440 desktop) that
-    # nothing ever writes. Early-out the way PM_WAYLAND already does. Beyond the
+    # nothing ever writes. Early-out the way PM_WINDOW already does. Beyond the
     # waste, this is what the release gates run: every --ppm capture in CI and in
     # the A/B harness was touching the developer's live framebuffer device.
     if (present_mode == PM_PPM) {
         fb_fd = -1;
         return 0;
-    }
-
-    # Wayland backend (v0.33.0): open a native window instead of /dev/fb0. On
-    # failure, fall back to fb0 so a mis-detected session still runs.
-    if (present_mode == PM_WAYLAND) {
-        if (win_open("cyrius-doom", 640, 400) == 0) {
-            sakshi_error("wayland: win_open failed, falling back to fb0", 44);
-            present_mode = PM_FB0;
-        } else {
-            framebuf_wl_recompute();     # scale/letterbox for the configured size
-            shm_fill(0);                 # black letterbox bars
-            fb_fd = -1;                  # no /dev/fb0 in this mode
-            return 0;
-        }
     }
     #endif
 
@@ -219,7 +195,7 @@ fn framebuf_panel_fits(xres, yres): i64 {
 }
 
 # OP-10: palette -> XRGB8888 lookup table. All three present paths (fb0, agnos
-# blit#39, Wayland shm) expanded each source pixel with 3 load8 + two shifts +
+# blit#39, the window) expanded each source pixel with 3 load8 + two shifts +
 # three ors. The palette is set exactly once, at boot from PLAYPAL, so the whole
 # 256-entry expansion is precomputed there instead — 64,000 pixels/frame saved on
 # every presented frame. Off the render bench entirely, and it matters most on
@@ -369,65 +345,68 @@ fn framebuf_blit_agnos(): i64 {
     return 0;
 }
 
-# PM_SETU present: fill fb_buf from the paletted frame (the SAME conversion the blit#39
-# path uses) then hand that BGRA buffer to the aethersafha compositor as this frame's
-# window surface. setu_client_present pushes it over a shared buffer (setu owns scaling
-# / placement). Returns setu's code (0 = ok).
-fn framebuf_present_setu(): i64 {
-    framebuf_blit_agnos();
-    return doom_setu_present_buf(fb_buf, SCREEN_WIDTH, SCREEN_HEIGHT);
-}
 #endif
 
-# Wayland (v0.33.0): integer-scale + center the 320x200 palette-indexed frame
-# into the compositor-configured window. Same math as framebuf_blit, against
-# win_w/win_h instead of the panel; recomputed on resize.
-#ifndef CYRIUS_TARGET_AGNOS
-fn framebuf_wl_recompute(): i64 {
-    var sx = win_w / SCREEN_WIDTH;
-    var sy = win_h / SCREEN_HEIGHT;
-    wl_scale = sx;
-    if (sy < wl_scale) { wl_scale = sy; }
-    if (wl_scale < 1) { wl_scale = 1; }
-    wl_xoff = (win_w - SCREEN_WIDTH * wl_scale) / 2;
-    wl_yoff = (win_h - SCREEN_HEIGHT * wl_scale) / 2;
-    if (wl_xoff < 0) { wl_xoff = 0; }
-    if (wl_yoff < 0) { wl_yoff = 0; }
+# Open the window: 1, or 0 when there is none. Twice the size of the frame, which is also within the 2 MB of pixels
+# that AGNOS has for a window where there is no graphics memory.
+fn framebuf_window_open(): i64 {
+    # Whether a key is down is all that input_poll_window asks: a repeat would say nothing.
+    fb_win = cyl_open(CYL_ANY, "cyrius-doom", "cyrius-doom", 2 * SCREEN_WIDTH, 2 * SCREEN_HEIGHT,
+      SCREEN_WIDTH, SCREEN_HEIGHT, CYL_NO_REPEAT);
+    if (fb_win != 0) { return 1; }
+    var why = cyl_error_text();
+    sakshi_warn(why, strlen(why));
+    sakshi_warn("no window: drawing on the whole screen", 38);
     return 0;
 }
 
-fn framebuf_present_wayland(): i64 {
-    var dst = win_present_begin(1);
-    if (dst == 0) { return 0; }
-    var pitch = win_w * 4;
-    var row_bytes = SCREEN_WIDTH * wl_scale * 4;
-    for (var sy = 0; sy < SCREEN_HEIGHT; sy += 1) {
+# The frame in a picture of w by h pixels at `dst`: at the largest whole scale that fits, in the middle, black around
+# it. A picture that is smaller than the frame has the frame's upper left part. ⛔ Every pixel is written: `dst` holds
+# whatever was in it.
+fn framebuf_blit_window(dst, w, h): i64 {
+    var scale = w / SCREEN_WIDTH;
+    if (h / SCREEN_HEIGHT < scale) { scale = h / SCREEN_HEIGHT; }
+    if (scale < 1) { scale = 1; }
+    var cols = SCREEN_WIDTH;
+    if (w < cols) { cols = w; }
+    var rows = SCREEN_HEIGHT;
+    if (h < rows) { rows = h; }
+    var left = (w - cols * scale) / 2;
+    var top = (h - rows * scale) / 2;
+    var pitch = w * 4;
+    memset(dst, 0, top * pitch);
+    var line = dst + top * pitch;
+    for (var sy = 0; sy < rows; sy += 1) {
         var src_row = screen_buf + sy * SCREEN_WIDTH;
-        var dy0 = wl_yoff + sy * wl_scale;
-        var first = dst + dy0 * pitch + wl_xoff * 4;
-        var dx = first;
-        for (var sxi = 0; sxi < SCREEN_WIDTH; sxi += 1) {
-            # XRGB8888, byte order B,G,R,X on LE — identical to framebuf_blit,
-            # now via the OP-10 palette LUT (see framebuf_build_pal_lut).
-            var p32 = load32(pal_xrgb + load8(src_row + sxi) * 4);
-            for (var rx = 0; rx < wl_scale; rx += 1) {
+        memset(line, 0, left * 4);
+        var dx = line + left * 4;
+        for (var sx = 0; sx < cols; sx += 1) {
+            # XRGB8888, byte order B,G,R,X, by the OP-10 table (see framebuf_build_pal_lut).
+            var p32 = load32(pal_xrgb + load8(src_row + sx) * 4);
+            for (var rx = 0; rx < scale; rx += 1) {
                 store32(dx, p32);
                 dx += 4;
             }
         }
-        for (var ry = 1; ry < wl_scale; ry += 1) {
-            memcpy(dst + (dy0 + ry) * pitch + wl_xoff * 4, first, row_bytes);
-        }
+        memset(dx, 0, line + pitch - dx);
+        for (var ry = 1; ry < scale; ry += 1) { memcpy(line + ry * pitch, line, pitch); }
+        line += scale * pitch;
     }
-    win_present_commit(1, wl_xoff, wl_yoff, SCREEN_WIDTH * wl_scale, SCREEN_HEIGHT * wl_scale);
+    memset(line, 0, dst + h * pitch - line);
     return 0;
 }
-#endif
+
+fn framebuf_present_window(): i64 {
+    var dst = cyl_pixels(fb_win);
+    if (dst == 0) { return 0; }                  # the desktop still has both pictures: this frame is not shown
+    framebuf_blit_window(dst, cyl_width(fb_win), cyl_height(fb_win));
+    return cyl_present(fb_win);                  # below 0 when the desktop is gone: input_poll_window hears of it too
+}
 
 #io
 fn framebuf_flip(): i64 {
+    if (present_mode == PM_WINDOW) { return framebuf_present_window(); }
     #ifdef CYRIUS_TARGET_AGNOS
-    if (present_mode == PM_SETU) { return framebuf_present_setu(); }   # windowed on the desktop
     if (fb_fd >= 0) {
         framebuf_blit_agnos();
         # blit(src, w, h, a4 = (scale<<32)|(dst_y<<16)|dst_x) — the kernel expands each
@@ -438,9 +417,6 @@ fn framebuf_flip(): i64 {
           (fb_scale << 32) | (fb_yoff << 16) | fb_xoff);
     }
     return 0;
-    #endif
-    #ifndef CYRIUS_TARGET_AGNOS
-    if (present_mode == PM_WAYLAND) { return framebuf_present_wayland(); }
     #endif
     # --lockstep renders every frame but presents none (not even the per-frame
     # /tmp/doom_frame.ppm bridge below).
@@ -490,9 +466,7 @@ fn framebuf_write_ppm(path): i64 {
 }
 
 fn framebuf_shutdown(): i64 {
-    #ifdef CYRIUS_TARGET_AGNOS
-    if (present_mode == PM_SETU) { doom_setu_close(); return 0; }
-    #endif
+    if (fb_win != 0) { cyl_close(fb_win); fb_win = 0; }
     if (fb_fd >= 0) { file_close(fb_fd); fb_fd = -1; }
     return 0;
 }

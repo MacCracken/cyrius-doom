@@ -1,20 +1,20 @@
 # Cyrius DOOM
 
-> Clean-room DOOM engine in Cyrius. A ~260 KB static binary. Direct framebuffer. No libc. No SDL. Just kernel syscalls.
+> Clean-room DOOM engine in Cyrius. A ~300 KB static binary. Direct framebuffer. No libc. No SDL. Just kernel syscalls.
 
 ## What This Is
 
 A playable DOOM engine implemented from documented specs in Cyrius — the sovereign systems language bootstrapped from a 29KB seed. Reads standard DOOM1.WAD shareware files. Full gameplay loop: shoot monsters, collect keys, open doors, die and respawn, transition between all 9 maps of Episode 1.
 
-## Status — v0.37.1
+## Status — v0.37.2
 
 - **The episode plays start to finish**: a scripted run drives the real game loop through a pty at the default
   skill, from E1M1 to the E1M8 finale, carrying its inventory map to map ([`scripts/playthrough/`](scripts/playthrough/))
-- **28 modules**, ~14,800 lines of Cyrius
-- **383 KB** static ELF (**263 KB** with dead-code elimination), no external dependencies; also builds for AGNOS
-- **All 9 shareware maps** (E1M1–E1M9), Wayland or `/dev/fb0` on Linux, the setu display server on AGNOS
+- **23 modules**, ~13,800 lines of Cyrius
+- **438 KB** static ELF (**305 KB** with dead-code elimination), no external dependencies; also builds for AGNOS
+- **All 9 shareware maps** (E1M1–E1M9), in a window on Wayland and on AGNOS's desktop, [aethersafha](https://github.com/MacCracken/aethersafha), or on the whole screen without a desktop
 - **Under 0.5 ms per frame** with E1M1's monsters spawned, against a 28.6 ms tick
-- **Tested**: 558 assertions without a WAD, 766 in the main suite with one, 8 fuzzers, security audits in [`docs/audit/`](docs/audit/)
+- **Tested**: 598 assertions without a WAD, 745 in the main suite with one, 8 fuzzers, security audits in [`docs/audit/`](docs/audit/)
 - Built on the **Cyrius** toolchain pinned in `cyrius.cyml` (live numbers: [`docs/development/state.md`](docs/development/state.md))
 
 ### Features
@@ -41,7 +41,7 @@ sh scripts/get-wad.sh wad
 # Build (requires the Cyrius toolchain pinned in cyrius.cyml)
 cyrius build src/main.cyr build/doom
 
-# Run (interactive — needs /dev/fb0 or use GTK viewer)
+# Run: a window where there is a desktop, else /dev/fb0 (or the GTK viewer). --fb0 takes the whole screen.
 ./build/doom wad/DOOM1.WAD
 
 # Run specific map
@@ -70,7 +70,9 @@ TAB           — automap
 Q / ESC       — quit
 ```
 
-On **AGNOS** (real PS/2 keyboard) the controls follow original DOOM more closely:
+In a window **Ctrl** fires as well. On AGNOS's desktop use F: while Ctrl is held it hands on no other key.
+
+On **AGNOS without a desktop** (real PS/2 keyboard) the controls follow original DOOM more closely:
 arrows **strafe**, **Shift**+arrows / **Shift**+A/D **turn**, and **Ctrl fires**.
 A raw Linux tty can't report a bare Ctrl or Shift (they're modifiers — no byte),
 so the Linux build uses arrows-to-turn and `F`-to-fire until mouse input lands.

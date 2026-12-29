@@ -42,7 +42,7 @@ cyrius build src/main.cyr build/doom
 CYRIUS_DCE=1 cyrius build src/main.cyr build/doom
 
 # Run (requires DOOM1.WAD — see scripts/get-wad.sh)
-./build/doom wad/DOOM1.WAD              # interactive (/dev/fb0 or GTK bridge)
+./build/doom wad/DOOM1.WAD              # interactive (a window, else /dev/fb0 or the GTK bridge; --fb0)
 ./build/doom wad/DOOM1.WAD --ppm        # game screenshot mode (headless)
 ./build/doom wad/DOOM1.WAD --ppm-menu   # menu screenshots
 ./build/doom wad/DOOM1.WAD E1M3 --ppm   # specific map
@@ -96,18 +96,12 @@ src/
   menu.cyr        — WAD-native title screen (TITLEPIC), main menu, skill select
   finale.cyr      — episode-end screens: text typed over a flat (D_VICTOR), then the end picture
   lockstep.cyr    — `--lockstep` state record on fd 3 for the scripted playthrough (scripts/playthrough/)
-
-  platform/                    — desktop-display backends (v0.33.0), all #ifndef CYRIUS_TARGET_AGNOS
-    wayland/wire.cyr    — Wayland wire-protocol codec (pure, no syscalls)
-    wayland/client.cyr  — AF_UNIX connect + registry/bind + xdg dispatch + SCM_RIGHTS fd-passing + key ring
-    wayland/shm.cyr     — double-buffered wl_shm present (memfd/mmap, two-buffer ping-pong pool)
-    window.cyr          — the win_* seam (present/poll/resize/key/close); fb0/AGNOS/Wayland behind one contract
 ```
 
-The Wayland backend is sovereign (raw wl protocol via syscalls — no libwayland, no new deps) and selected at
-runtime via `present_mode` (PM_FB0 / PM_WAYLAND / PM_PPM); `framebuf_flip`/`input_poll` branch to it on Linux,
-fb0/AGNOS/`--ppm` byte-identical. Any build that includes `src/framebuf.cyr` on Linux (tests, fuzz_weapon,
-`benches/doom.bcyr`) must also include the four `platform/` files first (framebuf references `win_*`).
+The window is cylander's (`vendor/cylander.cyr`, with setu and takhti before it), on Wayland and on aethersafha alike, and `present_mode`
+says where the frames go: PM_WINDOW, PM_FB0 (the whole screen, also what is left when no window opens) or PM_PPM. `framebuf.cyr` opens and
+draws the window, `input.cyr` takes its keys. A gap in the window is closed in cylander, not here. Any build that includes
+`src/framebuf.cyr` (tests, fuzz, `benches/doom.bcyr`) must also include the three vendored files first.
 Likewise any build that includes `src/input.cyr` must provide `lockstep_emit` — include `src/lockstep.cyr`
 (main, `tests/doom.tcyr`) or stub it (`fuzz_weapon` / `fuzz_sprite` / `fuzz_patchdraw`, `benches/doom.bcyr`):
 cycc refuses to emit a binary with a reachable undefined function.

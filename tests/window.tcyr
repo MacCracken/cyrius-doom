@@ -1,0 +1,238 @@
+# window.tcyr — the game's window, over a real setu connection. No WAD and no desktop.
+#
+# The desktop is this same process at the other end of a socket. ⚠ So nothing here may wait for an answer that has not
+# been sent yet: the surface's id is on the wire before the first frame. That a desktop which hangs, dies or lies does
+# not harm the program is tested in cylander. What the game makes of its events is tested here.
+include "lib/string.cyr"
+include "lib/alloc.cyr"
+include "lib/vec.cyr"
+include "lib/str.cyr"
+include "lib/fmt.cyr"
+include "lib/io.cyr"
+include "lib/args.cyr"
+include "lib/assert.cyr"
+include "lib/sakshi.cyr"
+
+include "vendor/setu.cyr"
+include "vendor/takhti.cyr"
+include "vendor/cylander.cyr"
+include "src/framebuf.cyr"
+include "src/input.cyr"
+
+fn lockstep_emit(): i64 { return 0; }
+
+const SID = 7;
+var T_DESK = -1;                      # the desktop's end
+var T_MSG = 0;
+var T_SEEN = 0;                       # the last frame the desktop read, and its size
+var T_W = 0;
+var T_H = 0;
+
+# HID usages, as aethersafha sends them
+enum Usage { U_W = 0x1A; U_F = 0x09; U_ESC = 0x29; U_UP = 0x52; U_CTRL = 0xE0; U_1 = 0x1E; U_J = 0x0D; }
+
+fn t_open(): i64 {
+    var path = "build/window-test.sock";
+    sys_unlink(path);
+    var l = setu_listen(path);
+    var c = setu_client_connect(path);
+    T_DESK = setu_accept(l);
+    sys_close(l);
+    sys_unlink(path);
+    assert(c != 0, "a client connected");
+    setu_send(T_DESK, setu_surface_created(SID));
+    fb_win = cyl_open_over(CYL_SETU, c, "cyrius-doom", "cyrius-doom", 640, 400, 320, 200, CYL_NO_REPEAT);
+    assert(fb_win != 0, "a window opened");
+    present_mode = PM_WINDOW;
+    input_closed = 0;
+    input_quit = 0;
+    return 0;
+}
+
+# What the program has sent, taken as a desktop does it. 1 when there was a frame, which is in T_SEEN then.
+fn t_frames(): i64 {
+    var buf = 0;
+    var shown = 0;
+    while (fd_wait_ready(T_DESK, 0, 0) == 1) {
+        if (setu_read_msg(T_DESK, T_MSG) < 0) { break; }
+        if (setu_msg_kind(T_MSG) == SETU_ATTACH) {
+            T_W = setu_msg_arg(T_MSG, 1);
+            T_H = setu_msg_arg(T_MSG, 2);
+            buf = setu_msg_arg(T_MSG, 5);
+        }
+        if (setu_msg_kind(T_MSG) == SETU_COMMIT) {
+            assert_eq(setu_buf_read(buf, T_SEEN, 4 * T_W * T_H), 0, "the frame's pixels can be read");
+            shown = 1;
+        }
+    }
+    return shown;
+}
+fn t_at(x, y): i64 { return load32(T_SEEN + 4 * (y * T_W + x)); }
+
+fn t_says(m): i64 { return setu_send(T_DESK, m); }
+fn t_key(usage, down): i64 { return t_says(setu_input_key(SID, usage, down)); }
+fn t_flags(): i64 { input_quit = 0; input_poll(); return input_flags; }
+
+fn t_picture(w, h, what): i64 {
+    # Guards before and after, and nothing of the picture may stay as it was
+    var room = alloc(4 * w * h + 32);
+    memset(room, 0x5A, 4 * w * h + 32);
+    var dst = room + 16;
+    framebuf_blit_window(dst, w, h);
+    var scale = w / 320;
+    if (h / 200 < scale) { scale = h / 200; }
+    if (scale < 1) { scale = 1; }
+    var cols = 320;
+    if (w < cols) { cols = w; }
+    var rows = 200;
+    if (h < rows) { rows = h; }
+    var left = (w - cols * scale) / 2;
+    var top = (h - rows * scale) / 2;
+    var wrong = 0;
+    for (var y = 0; y < h; y += 1) {
+        for (var x = 0; x < w; x += 1) {
+            var want = 0;
+            if (x >= left && x < left + cols * scale && y >= top && y < top + rows * scale) {
+                want = load32(pal_xrgb + 4 * load8(screen_buf + (y - top) / scale * 320 + (x - left) / scale));
+            }
+            if (load32(dst + 4 * (y * w + x)) != want) { wrong += 1; }
+        }
+    }
+    assert_eq(wrong, 0, what);
+    var guard = 0x5A5A5A5A5A5A5A5A;
+    assert(load64(room + 8) == guard && load64(dst + 4 * w * h) == guard, "...and nothing beside it");
+    return 0;
+}
+
+fn main(): i64 {
+    alloc_init();
+    T_MSG = setu_msg_new();
+    T_SEEN = alloc(4 * 1400 * 900);
+    # A palette and a frame in which every pixel tells its place
+    var pal = alloc(768);
+    for (var i = 0; i < 768; i += 1) { store8(pal + i, (i * 7 + 3) & 0xFF); }
+    framebuf_set_palette(pal);
+    present_mode = PM_PPM;
+    framebuf_init();
+    key_state = alloc(2048);
+    memset(key_state, 0, 2048);
+    for (var i = 0; i < SCREEN_SIZE; i += 1) { store8(screen_buf + i, (i * 31 + i / 320) & 0xFF); }
+
+    test_group("window: the frame in a picture of any size");
+    t_picture(320, 200, "its own size");
+    t_picture(640, 400, "twice");
+    t_picture(1000, 700, "three times, with a border on all sides");
+    t_picture(1366, 201, "wide and low");
+    t_picture(321, 900, "narrow and high, by an odd pixel");
+    t_picture(300, 150, "smaller than the frame: its upper left part");
+    t_picture(300, 700, "too narrow only");
+    t_picture(1, 1, "one pixel");
+
+    test_group("window: frames on the desktop");
+    t_open();
+    framebuf_flip();
+    assert_eq(t_frames(), 1, "a frame arrives");
+    assert_eq(T_W, 640, "at the size that was asked for");
+    assert_eq(T_H, 400, "in both directions");
+    assert_eq(t_at(0, 0), load32(pal_xrgb + 4 * load8(screen_buf)), "its first pixel");
+    assert_eq(t_at(639, 399), load32(pal_xrgb + 4 * load8(screen_buf + 63999)), "and its last");
+    t_says(setu_configure(SID, 900, 500, 0));
+    t_says(setu_configure(SID, 1000, 700, 0));
+    t_flags();
+    framebuf_flip();
+    assert_eq(t_frames(), 1, "after a new size");
+    assert_eq(T_W, 1000, "the next frame has the last one asked for");
+    assert_eq(T_H, 700, "in both directions");
+    assert_eq(t_at(0, 0), 0, "with black around it");
+    assert_eq(t_at(20, 50), load32(pal_xrgb + 4 * load8(screen_buf)), "and the game in the middle");
+
+    test_group("window: keys");
+    t_says(setu_input_focus(SID, 1));
+    t_key(U_W, 1);
+    assert_eq(t_flags(), INP_FORWARD, "W walks");
+    for (var i = 0; i < 30; i += 1) { t_flags(); }
+    sleep_ms(500);
+    assert_eq(t_flags(), INP_FORWARD, "for as long as it is down, without another word from the desktop");
+    t_key(U_F, 1);
+    assert_eq(t_flags(), INP_FORWARD | INP_FIRE, "and fires while it walks");
+    t_key(U_W, 0);
+    assert_eq(t_flags(), INP_FIRE, "each key is let go of by itself");
+    t_key(U_F, 0);
+    assert_eq(t_flags(), 0, "and then nothing is down");
+    t_key(U_CTRL, 1);
+    assert_eq(t_flags(), INP_FIRE, "Ctrl fires as well");
+    t_key(U_CTRL, 0);
+    t_key(U_J, 1);
+    t_key(U_J, 0);
+    assert_eq(t_flags(), 0, "a key that means nothing here does nothing");
+
+    # On AGNOS a frame can take longer than a finger stays on a key.
+    t_key(U_UP, 1);
+    t_key(U_UP, 0);
+    assert_eq(t_flags(), INP_FORWARD, "a tap between two polls counts for one of them");
+    assert_eq(t_flags(), 0, "and for one only");
+    t_key(U_UP, 1);
+    t_key(U_UP, 0);
+    t_key(U_UP, 1);
+    assert_eq(t_flags(), INP_FORWARD, "let go of and pressed again");
+    assert_eq(t_flags(), INP_FORWARD, "it is down");
+    t_key(U_UP, 0);
+    assert_eq(t_flags(), 0, "until it is let go of");
+    t_key(U_1, 1);
+    t_flags();
+    assert_eq(input_weapon, 1, "1 takes the first weapon");
+    t_key(U_1, 0);
+    t_flags();
+
+    test_group("window: the keyboard goes to another window");
+    t_key(U_W, 1);
+    t_flags();
+    t_says(setu_input_focus(SID, 0));
+    assert_eq(t_flags(), 0, "the player stops, though no release comes");
+    t_says(setu_input_focus(SID, 1));
+    assert_eq(t_flags(), 0, "and does not walk on when it comes back");
+    t_key(U_W, 1);
+    t_key(U_W, 0);
+    t_says(setu_input_focus(SID, 0));
+    assert_eq(t_flags(), 0, "a tap from before is gone as well");
+    t_says(setu_input_focus(SID, 1));
+
+    test_group("window: Esc, and the end");
+    t_key(U_ESC, 1);
+    t_flags();
+    assert_eq(input_quit, 1, "Esc asks to leave");
+    assert_eq(input_closed, 0, "which a menu may take for a step back");
+    t_key(U_ESC, 0);
+    t_flags();
+    t_flags();
+    assert_eq(input_quit, 0, "and no longer once it is up");
+    t_says(setu_close(SID));
+    t_flags();
+    assert_eq(input_closed, 1, "a window that is closed is something else");
+    assert_eq(input_quit, 1, "and ends the game");
+    t_flags();
+    assert_eq(input_quit, 1, "whatever the game does with that first");
+    framebuf_shutdown();
+    assert_eq(fb_win, 0, "the window is let go of");
+    sys_close(T_DESK);
+
+    t_open();
+    framebuf_flip();
+    t_frames();
+    sys_close(T_DESK);
+    t_flags();
+    assert_eq(input_closed, 1, "a desktop that dies ends the game too");
+    framebuf_flip();
+    framebuf_shutdown();
+    assert_eq(fb_win, 0, "after a last frame that nobody takes");
+
+    test_group("window: none");
+    # A socket nobody listens on, so that a desktop which is running is never reached from here.
+    fb_win = cyl_open_over(CYL_SETU, setu_client_connect("build/no-desktop.sock"), "cyrius-doom", "cyrius-doom", 640,
+      400, 320, 200, CYL_NO_REPEAT);
+    assert_eq(fb_win, 0, "no desktop, no window");
+    assert(strlen(cyl_error_text()) > 0, "and a reason to give");
+    return assert_summary();
+}
+var r = main();
+syscall(SYS_EXIT, r);

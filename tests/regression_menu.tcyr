@@ -21,6 +21,7 @@ include "src/wad.cyr"
 enum StubConst { SCREEN_WIDTH = 320; SCREEN_HEIGHT = 200; SFX_VOL_MAX = 15; }
 
 var input_quit = 0;
+var input_closed = 0;
 var input_flags = 0;
 var input_weapon = 0;
 var sfx_volume = 8;
@@ -88,6 +89,12 @@ fn main() {
     tick(0);
     menu_screen = MENU_MAIN;
     assert_eq(tick(1), 1, "a fresh press quits from the main menu");
+
+    test_group("a window that was closed is no ESC");
+    tick(0);
+    menu_screen = MENU_SOUND;
+    input_closed = 1;
+    assert_eq(tick(1), 1, "it leaves from any screen, at once");
 
     return assert_summary();
 }

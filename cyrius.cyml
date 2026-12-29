@@ -16,7 +16,7 @@ output = "build/doom"
 # string/alloc must come before anything that uses strlen/alloc/memcpy.
 # io before audio (audio uses syscall wrappers). sakshi standalone.
 [deps]
-# What doom and its two vendored files use; `cyrius deps` adds what those leaves
+# What doom and its vendored files use; `cyrius deps` adds what those leaves
 # include. (fs, hashmap, tagged, freelist, process and net were listed for vani
 # from when it was a git dep, and went in 0.37.1.)
 stdlib = ["string", "alloc", "fmt", "vec", "str", "io", "args", "syscalls", "chrono", "sakshi", "result"]
@@ -35,9 +35,9 @@ stdlib = ["string", "alloc", "fmt", "vec", "str", "io", "args", "syscalls", "chr
 #  a full heap answers 0 instead of a write through 0. Every audio_* return is
 #  still a plain i64.)
 
-# setu — display client for the AGNOS desktop. Vendored the same way
-# (`vendor/setu.cyr`, setu 0.9.2) and compiled only into the --agnos build, so its
-# needs (chrono among them) are in the list above.
+# cylander — the window, on Wayland and on the AGNOS desktop, with setu and takhti, which
+# it calls. Vendored the same way (`vendor/cylander.cyr` 0.2.1, `vendor/setu.cyr` 0.10.0,
+# `vendor/takhti.cyr` 0.1.0), so their needs (chrono among them) are in the list above.
 
 # Test programs only: `cyrius deps` puts these in lib/ and locks them, a build of
 # doom does not compile them.
