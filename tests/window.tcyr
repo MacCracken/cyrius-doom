@@ -31,7 +31,10 @@ var T_H = 0;
 # HID usages, as aethersafha sends them
 enum Usage { U_W = 0x1A; U_F = 0x09; U_ESC = 0x29; U_UP = 0x52; U_CTRL = 0xE0; U_1 = 0x1E; U_J = 0x0D; }
 
+# 1, or 0 when there is no window: then nothing below can be tested, and going on would end in a crash and no verdict.
 fn t_open(): i64 {
+    # ⛔ CI tests a fresh checkout, in which nothing has made build/ yet.
+    sys_mkdir("build", 0x1ED);
     var path = "build/window-test.sock";
     sys_unlink(path);
     var l = setu_listen(path);
@@ -40,13 +43,15 @@ fn t_open(): i64 {
     sys_close(l);
     sys_unlink(path);
     assert(c != 0, "a client connected");
+    if (c == 0) { return 0; }
     setu_send(T_DESK, setu_surface_created(SID));
     fb_win = cyl_open_over(CYL_SETU, c, "cyrius-doom", "cyrius-doom", 640, 400, 320, 200, CYL_NO_REPEAT);
     assert(fb_win != 0, "a window opened");
+    if (fb_win == 0) { return 0; }
     present_mode = PM_WINDOW;
     input_closed = 0;
     input_quit = 0;
-    return 0;
+    return 1;
 }
 
 # What the program has sent, taken as a desktop does it. 1 when there was a frame, which is in T_SEEN then.
@@ -129,7 +134,7 @@ fn main(): i64 {
     t_picture(1, 1, "one pixel");
 
     test_group("window: frames on the desktop");
-    t_open();
+    if (t_open() == 0) { return assert_summary(); }
     framebuf_flip();
     assert_eq(t_frames(), 1, "a frame arrives");
     assert_eq(T_W, 640, "at the size that was asked for");
@@ -216,7 +221,7 @@ fn main(): i64 {
     assert_eq(fb_win, 0, "the window is let go of");
     sys_close(T_DESK);
 
-    t_open();
+    if (t_open() == 0) { return assert_summary(); }
     framebuf_flip();
     t_frames();
     sys_close(T_DESK);
