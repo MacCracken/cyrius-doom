@@ -57,30 +57,30 @@ gated on a PPM A/B. Nothing below is.
 v0.35.0–v0.35.9 shipped the first half of this arc (sight and wake, the chase, thing physics, real thing-z,
 the interactables review, the sprite anchor, Episode end) and v0.36.0 closed out that minor on cyrius 6.7.9;
 v0.37.0 shipped the scripted playthrough that proves the episode can be finished and v0.37.1 the cyrius 6.7.24
-performance cut and v0.37.2 the window from cylander; see [`completed-phases.md`](completed-phases.md). These cuts are *not* byte-identical — they change what
+performance cut, v0.37.2 the window from cylander and v0.37.3 the program for AGNOS in the release; see [`completed-phases.md`](completed-phases.md). These cuts are *not* byte-identical — they change what
 monsters do and how a level plays — so each release below names a gameplay gate instead of a PPM A/B, and
 re-runs the playthrough (`scripts/playthrough/`): a change that moves the trajectory is expected, one that
 stops it reaching the finale is a regression.
 
-> **Renumbered at v0.36.0, v0.37.1 and v0.37.2.** Unplanned cuts used up the v0.35.x numbers, v0.36.0, v0.37.1 and
-> v0.37.2, so the plan moved, in the same order. The CHANGELOG, audit reports and older docs keep the numbers they
+> **Renumbered at v0.36.0, v0.37.1, v0.37.2 and v0.37.3.** Unplanned cuts used up the v0.35.x numbers, v0.36.0 and
+> v0.37.1 to v0.37.3, so the plan moved, in the same order. The CHANGELOG, audit reports and older docs keep the numbers they
 > were written with; read them through this table.
 >
-> | Before v0.36.0 | v0.36.0 to v0.37.0 | At v0.37.1 | Now | Slot |
-> |---|---|---|---|---|
-> | v0.35.10 | v0.37.0 | v0.37.0 | **v0.37.0** (shipped) | Playable start-to-finish ⭐ |
-> | v0.35.11 | v0.37.1 | v0.37.2 | **v0.37.3** | Interactables II |
-> | v0.35.12 | v0.37.2 | v0.37.3 | **v0.37.4** | Items II |
-> | v0.35.13 | v0.37.3 | v0.37.4 | **v0.37.5** | Combat cosmetics |
-> | v0.35.14 | v0.37.4 | v0.37.5 | **v0.37.6** | Audio + music fidelity |
-> | v0.35.15 | v0.37.5 | v0.37.6 | **v0.37.7** | Lighting + plane parity |
-> | v0.35.16 | v0.37.6 | v0.37.7 | **v0.37.8** | Engine-invariant audit |
-> | v0.35.17 | v0.37.7 | v0.37.8 | **v0.37.9** | Desktop present polish |
-> | v0.36.0 | v0.38.0 | v0.38.0 | **v0.38.0** | Mouse / pointer input |
-> | v0.37.0 | v0.39.0 | v0.39.0 | **v0.39.0** | Native X11 backend ⭐ |
-> | v0.38.0 | v0.40.0 | v0.40.0 | **v0.40.0** | OPL2 FM synthesis |
+> | Before v0.36.0 | v0.36.0 to v0.37.0 | At v0.37.1 | At v0.37.2 | Now | Slot |
+> |---|---|---|---|---|---|
+> | v0.35.10 | v0.37.0 | v0.37.0 | v0.37.0 | **v0.37.0** (shipped) | Playable start-to-finish ⭐ |
+> | v0.35.11 | v0.37.1 | v0.37.2 | v0.37.3 | **v0.37.4** | Interactables II |
+> | v0.35.12 | v0.37.2 | v0.37.3 | v0.37.4 | **v0.37.5** | Items II |
+> | v0.35.13 | v0.37.3 | v0.37.4 | v0.37.5 | **v0.37.6** | Combat cosmetics |
+> | v0.35.14 | v0.37.4 | v0.37.5 | v0.37.6 | **v0.37.7** | Audio + music fidelity |
+> | v0.35.15 | v0.37.5 | v0.37.6 | v0.37.7 | **v0.37.8** | Lighting + plane parity |
+> | v0.35.16 | v0.37.6 | v0.37.7 | v0.37.8 | **v0.37.9** | Engine-invariant audit |
+> | v0.35.17 | v0.37.7 | v0.37.8 | v0.37.9 | **v0.37.10** | Desktop present polish |
+> | v0.36.0 | v0.38.0 | v0.38.0 | v0.38.0 | **v0.38.0** | Mouse / pointer input |
+> | v0.37.0 | v0.39.0 | v0.39.0 | v0.39.0 | **v0.39.0** | Native X11 backend ⭐ |
+> | v0.38.0 | v0.40.0 | v0.40.0 | v0.40.0 | **v0.40.0** | OPL2 FM synthesis |
 
-### v0.37.3 — Interactables II (feedback + the remaining specials)
+### v0.37.4 — Interactables II (feedback + the remaining specials)
 
 From the v0.35.6 review, §3. **U-10** use-key edge latch (holding E re-fires every tick; must survive tty
 autorepeat gaps and the AGNOS kbscan drain) then **U-5** re-using a moving DR door reverses it · switch
@@ -102,7 +102,7 @@ behaviour gate.
 the monster door / lift lines (4 / 10 / 88) should reuse. Exit: each special on its real line in the
 WAD-gated interactables groups, as v0.35.6 did.
 
-### v0.37.4 — Items II
+### v0.37.5 — Items II
 
 Backpack (type 8, E1M2–M9: max ammo doubled) · the three remaining DOOM1 powerups (invisibility, computer
 map, light amplification) with timers — and then they join the items-% count (v0.35.6 §5) · monster drops
@@ -113,7 +113,7 @@ counts toward items %, as in vanilla — and today nothing on screen says it is 
 
 **Gate**: none (v0.35.8 shipped the damaging floors the suit is for).
 
-### v0.37.5 — Combat cosmetics + a dormant one-liner
+### v0.37.6 — Combat cosmetics + a dormant one-liner
 
 **RK-1** the player's rocket flies on the player's collision test (`thing_missile_tick` →
 `player_check_position`: radius 16 not 11, steps and headroom from the player's floor not the rocket's z,
@@ -128,7 +128,7 @@ v0.35.8 at the v0.35.6 cut — teleporters depended on it — and shipped there.
 
 **Gate**: after v0.35.2. Exit: staged-viewpoint PPMs at successive ticks per animation.
 
-### v0.37.6 — Audio + music fidelity
+### v0.37.7 — Audio + music fidelity
 
 **MUSIC-2** MUS percussion (channel 15 is dropped entirely — E1M1's track is drum-driven, so this is the
 high-impact one) · **MUSIC-3** pitch bend + expression/pan controllers · **AUDIO-6** gate the PC-speaker
@@ -148,7 +148,7 @@ change into a cut gated on "shareware output must not move" would have muddied b
 **Gate**: independent. Exit: byte-identical 9-map A/B (a typed-error refactor must not move pixels)
 plus the existing texture asserts re-pointed at the new signatures.
 
-### v0.37.7 — Lighting + plane parity
+### v0.37.8 — Lighting + plane parity
 
 Sector light specials 1 / 2 / 3 / 8 / 12 / 13 / 17 (108 DOOM1 sectors) and W1 **35** (from the v0.35.6 review — the sector struct is full, so a parallel array) · Closes the last of the v0.28.7 sub-audit: **brightness/lighting A-B vs the COLORMAP reference** (write the
 per-light-level PPM diff to `docs/audit/`) · **RC-S8** sprite dimming still uses an ad-hoc `/96` ramp
@@ -162,7 +162,7 @@ viewpoints (E1M1's blue pool is FLAT14, not NUKAGE), so the SLADRIP animation fi
 gated by WAD-gated unit asserts rather than the PPM sweep. Stage a viewpoint onto a SLADRIP wall
 here, where staged-viewpoint work already lives, and add it to the captured set.
 
-### v0.37.8 — Engine-invariant audit (verification-first)
+### v0.37.9 — Engine-invariant audit (verification-first)
 
 The original Black Book sub-audits, deliberately run **after** the gameplay arc so they assert the shipped
 engine rather than one mid-rewrite: BSP traversal invariants (`bsp_point_on_side` parity, front-to-back walk
@@ -184,16 +184,16 @@ difference. Either fix moves pixels, so it needs its own capture gate.
 
 ---
 
-## v0.37.9–v0.40.0 — Desktop, input, and synthesis
+## v0.37.10–v0.40.0 — Desktop, input, and synthesis
 
 The window is cylander's: what these need of the window itself is asked for there, and what DOOM does with it is done here.
 
 | Release | Theme | Contents |
 |---|---|---|
-| **v0.37.9** | Desktop present polish | **WF-4** aspect-correct (1.2× vertical) + fill-to-window modes · **WF-3** HiDPI / fractional scale (`set_buffer_scale`, `wp_fractional_scale_v1` + viewporter) · **WF-7** re-present in the death-wait loop so the death frame rescales. WF-3 is on cylander's roadmap; WF-6, the wire handlers, went with DOOM's own client. Independent of the entire gameplay arc. |
-| **v0.38.0** | **Mouse / pointer input** (WF-1) | The last input mode DOOM expects on a desktop. cylander's `CYL_EV_MOTION`, `CYL_EV_BUTTON` and `CYL_EV_WHEEL` → turn/fire/use through the existing bitmask flags; mouse-look needs a pointer that stays in the window (`zwp_relative_pointer` + `zwp_pointer_constraints`, and the same on setu), which cylander does not have; a sensitivity option following the Sound-menu live-preview pattern. **After v0.37.9** (desktop present polish) — the seam must be settled first. |
+| **v0.37.10** | Desktop present polish | **WF-4** aspect-correct (1.2× vertical) + fill-to-window modes · **WF-3** HiDPI / fractional scale (`set_buffer_scale`, `wp_fractional_scale_v1` + viewporter) · **WF-7** re-present in the death-wait loop so the death frame rescales. WF-3 is on cylander's roadmap; WF-6, the wire handlers, went with DOOM's own client. Independent of the entire gameplay arc. |
+| **v0.38.0** | **Mouse / pointer input** (WF-1) | The last input mode DOOM expects on a desktop. cylander's `CYL_EV_MOTION`, `CYL_EV_BUTTON` and `CYL_EV_WHEEL` → turn/fire/use through the existing bitmask flags; mouse-look needs a pointer that stays in the window (`zwp_relative_pointer` + `zwp_pointer_constraints`, and the same on setu), which cylander does not have; a sensitivity option following the Sound-menu live-preview pattern. **After v0.37.10** (desktop present polish) — the seam must be settled first. |
 | **v0.39.0** ⭐ | **Native X11 backend** (WF-5) | *Critical path.* An X11 half of cylander beside its Wayland and setu ones, MIT-SHM or PutImage; DOOM then opens it with the call it has. Closes the v1.0.0 "multiple display backends" item. |
-| **v0.40.0** | **OPL2 FM synthesis via GENMIDI** | The biggest remaining fidelity win and a genuinely large module: GENMIDI parsing (GM → 2-op OPL2 patches incl. the percussion bank), an OPL2 emulator (operator FM, ADSR, feedback) in pure 16.16, routing the MUS sequencer into OPL channels, and OPL rhythm mode replacing the percussion stand-in MUSIC-2 adds in v0.37.6. **After v0.37.6.** |
+| **v0.40.0** | **OPL2 FM synthesis via GENMIDI** | The biggest remaining fidelity win and a genuinely large module: GENMIDI parsing (GM → 2-op OPL2 patches incl. the percussion bank), an OPL2 emulator (operator FM, ADSR, feedback) in pure 16.16, routing the MUS sequencer into OPL channels, and OPL rhythm mode replacing the percussion stand-in MUSIC-2 adds in v0.37.7. **After v0.37.7.** |
 
 ---
 

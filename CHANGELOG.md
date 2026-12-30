@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.3] - 2026-12-30 — the program for AGNOS
+
+The game has not changed. The plan for v0.37.3 to v0.37.9 moved up one again.
+
+### Added
+
+- The release has `doom-agnos`, the program for AGNOS, and `SHA256SUMS` for both programs. It had the one for Linux
+  alone, so a package of DOOM could not be made for AGNOS, which it is for first of all.
+
 ## [0.37.2] - 2026-12-29 — a window on AGNOS's desktop, and its library
 
 DOOM is a window on AGNOS's desktop, and it was seen to be one. The window comes from

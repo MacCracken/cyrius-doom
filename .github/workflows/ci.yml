@@ -107,11 +107,12 @@ jobs:
         # is the QEMU gate's job (agnos repo), not CI's.
         run: |
           ec=0
-          cyrius build --agnos src/main.cyr build/doom_agnos > /tmp/build_output 2>&1 || ec=$?
+          # With the flag the release builds it with: doom-agnos is published.
+          CYRIUS_DCE=1 cyrius build --agnos src/main.cyr build/doom-agnos > /tmp/build_output 2>&1 || ec=$?
           cat /tmp/build_output
           [ "$ec" -eq 0 ] || { echo "::error::cyrius build --agnos exited $ec"; exit 1; }
           if grep -q 'warning:' /tmp/build_output; then echo "::error::cyrius build --agnos printed a warning"; exit 1; fi
-          echo "doom_agnos: $(wc -c < build/doom_agnos) bytes"
+          echo "doom-agnos: $(wc -c < build/doom-agnos) bytes"
 
       - name: Upload build
         uses: actions/upload-artifact@v4
