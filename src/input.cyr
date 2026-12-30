@@ -35,6 +35,10 @@ var ag_ext_prefix = 0;
 #                   bytes. Persisted across polls in case the 6-byte run splits a drain.
 var ag_pause_skip = 0;
 
+# What became of a window's key since the last poll: 1 = it went down, 2 = and up again. A tap between two polls is then
+# down for one of them, and its release is taken at the next.
+var key_since = 0;
+
 # Game action flags: packed into a single i64 bitmask + weapon var
 var input_flags = 0;
 var input_weapon = 0;
@@ -106,6 +110,45 @@ fn input_strafe_right(): i64 { return (input_flags & INP_STRAFE_RIGHT) != 0; }
 fn input_run(): i64 { return (input_flags & INP_RUN) != 0; }
 fn input_fire(): i64 { return (input_flags & INP_FIRE) != 0; }
 fn input_use(): i64 { return (input_flags & INP_USE) != 0; }
+
+# v0.37.4 (U-10) — one push of the use key is one use. The game loop used to try the line in
+# front on every tic the key was down, so a held E worked a door four times in 17 seconds.
+#
+# Where a key is known to be down or up (a window, AGNOS, the harness of --lockstep) one tic
+# without it lets go. A tty only sends a held key's repeats, the first of them up to 660 ms
+# after the press, and a gap that long looks like a release. So there the key must have been
+# quiet for longer than that: a second push within 0.7 s of the first is not seen on a tty.
+enum UseConst { USE_QUIET_TTY = 24; }
+var use_quiet = 0;                               # tics without the key until a push counts again
+
+fn input_use_quiet_tics(): i64 {
+    #ifdef CYRIUS_TARGET_AGNOS
+    return 1;
+    #endif
+    #ifndef CYRIUS_TARGET_AGNOS
+    if (present_mode == PM_WINDOW) { return 1; }
+    if (lockstep_on == 1) { return 1; }
+    return USE_QUIET_TTY;
+    #endif
+}
+
+# A key that is already down does nothing until it is let go of. For a level that starts.
+fn input_use_hold(): i64 {
+    use_quiet = input_use_quiet_tics();
+    return 0;
+}
+
+# Once per tic, after input_poll. 1 = the use key was pushed.
+fn input_use_pressed(): i64 {
+    if (input_use() == 0) {
+        if (use_quiet > 0) { use_quiet -= 1; }
+        return 0;
+    }
+    var fresh = 0;
+    if (use_quiet == 0) { fresh = 1; }
+    use_quiet = input_use_quiet_tics();
+    return fresh;
+}
 
 # v0.35.8 — "hold this screen until a FRESH key press", shared by the
 # intermission, the death screen and the finale. It was written out inline twice
@@ -258,8 +301,14 @@ fn input_disable_raw_mode(): i64 {
 # Input initialization
 # ================================================================
 
+# 0, or -1 when there is no memory for the keys: then there is no game to play.
 fn input_init(): i64 {
     key_state = alloc(2048);
+    key_since = alloc(2048);
+    key_made = alloc(2048);
+    if (key_state == 0 || key_since == 0 || key_made == 0) { return -1; }
+    memset(key_since, 0, 2048);
+    memset(key_made, 0, 2048);
     for (var i = 0; i < 256; i += 1) {
         store64(key_state + i * 8, 0);
     }
@@ -374,10 +423,6 @@ fn doom_evdev_to_key(ev): i64 {
     return 0 - 1;
 }
 
-# What became of a key since the last poll: 1 = it went down, 2 = and up again. A tap between two polls is then down for
-# one of them, and its release is taken at the next.
-var key_since = 0;
-
 fn input_window_key(idx, down): i64 {
     if (down != 0) {
         store64(key_state + idx * 8, 1);
@@ -413,7 +458,8 @@ fn input_poll_window(): i64 {
             if (idx >= 0) { input_window_key(idx, v); }
         }
         if (kind == CYL_EV_CLOSE) { input_closed = 1; }
-        if (kind == CYL_EV_RESIZE) { cyl_resize(fb_win); }       # the next frame is drawn at that size
+        # The next frame is drawn at that size, and a screen that stands still has none: framebuf_refresh.
+        if (kind == CYL_EV_RESIZE) { cyl_resize(fb_win); fb_due = 1; }
         # The release of a held key goes to the window that has the keyboard now, and the player would walk on for good.
         if (kind == CYL_EV_FOCUS && v == 0) { memset(key_state, 0, 2048); }
     }
@@ -516,7 +562,6 @@ fn input_poll(): i64 {
     # NB: distinct local names (ag_*) — Cyrius locals are function-scoped, and
     # the Linux path below is still compiled (dead) under --agnos, so its loop
     # vars (n / i / wi) would collide otherwise.
-    if (key_made == 0) { key_made = alloc(2048); }
     for (var ag_c = 0; ag_c < 256; ag_c += 1) { store64(key_made + ag_c * 8, 0); }
     var ag_buf[64];
     var ag_n = sys_kbscan(&ag_buf, 64);

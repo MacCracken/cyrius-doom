@@ -178,6 +178,7 @@ fn finale_run(): i64 {
         input_poll();
         audio_tick();
         sound_tick();
+        framebuf_refresh();
         if (input_quit == 1) { game_screen = GS_PLAY; return 0 - 1; }
         if (dismiss_gate_tick() == 1) {
             # First press: finish the typing. Second: move on.
@@ -206,6 +207,7 @@ fn finale_run(): i64 {
         input_poll();
         audio_tick();
         sound_tick();
+        framebuf_refresh();
         if (input_quit == 1) { game_screen = GS_PLAY; return 0 - 1; }
         if (dismiss_gate_tick() == 1) { game_screen = GS_PLAY; return 0; }
         tick_wait();

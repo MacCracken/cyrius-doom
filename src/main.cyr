@@ -85,8 +85,12 @@ fn load_map(reset_player): i64 {
         render_set_weapon(player_weapon);
     }
     things_spawn_from_map();
+    input_use_hold();        # the key that left the last screen is not a push on this map
     lockstep_map_gen += 1;   # --lockstep: re-baseline sector heights (lockstep.cyr)
     audio_init();
+    # AUDIO-6: the PC speaker stands in for a sound card. With one there, every shot and
+    # door beeped on top of its own sound.
+    if (audio_dev != 0) { sound_shutdown(); }
     audio_preload();
     # Load + start this map's MUS track (D_<name>). music_load returns -1 if the
     # lump is missing/invalid; only start on success so a bad track is silent,
@@ -161,7 +165,7 @@ fn doom_main(): i64 {
     # non-identity arena top (0x3FC00000); no warm-up needed.
     alloc_init();
     args_init();
-    sakshi_info("cyrius-doom v0.37.3", 19);
+    sakshi_info("cyrius-doom v0.37.4", 19);
 
     # WAD path: argv[1] on Linux. On agnos, agnsh `run /bin/doom` passes no argv
     # beyond the path, so default to /DOOM1.WAD (staged on the ext2 root).
@@ -540,7 +544,10 @@ fn doom_main(): i64 {
     }
 
     # Interactive mode: show menu unless map specified on CLI
-    input_init();
+    if (input_init() != 0) {
+        sakshi_error("no memory for the keyboard", 26);
+        doom_exit(1);
+    }
     tick_init();
 
     if (direct_map == 0) {
@@ -569,6 +576,7 @@ fn doom_main(): i64 {
         # default-skill spawn set (RC-G8/L6).
         level_reset_stats();
         things_print_stats();
+        input_use_hold();        # nor is the one that chose the skill
     }
 
     sakshi_info("WASD=move arrows=turn E=use TAB=map Q=quit", 42);
@@ -585,9 +593,8 @@ fn doom_main(): i64 {
         if (tab_now == 1 && prev_tab == 0) { automap_toggle(); }
         prev_tab = tab_now;
 
-        player_tick();
-
-        # Death check: player_health <= 0
+        # Death check, BEFORE the player's own tic (W-6): the world killed them on the last
+        # one, and a dead player could still walk, shoot and cross an exit line on this one.
         if (player_health <= 0) {
             player_health = 0;
             # Red flash: fill screen with palette 176 (red) tinted
@@ -626,6 +633,7 @@ fn doom_main(): i64 {
                 input_poll();
                 audio_tick();
                 sound_tick();   # drain any in-flight PC-speaker tone (F-U7)
+                framebuf_refresh();
                 if (dismiss_gate_tick() == 1) { dead_wait = 0; }
                 if (input_quit == 1) { game_running = 0; dead_wait = 0; }
                 tick_wait();
@@ -642,7 +650,9 @@ fn doom_main(): i64 {
             continue;
         }
 
-        if (input_use() == 1) { doors_use(); }
+        player_tick();
+
+        if (input_use_pressed() == 1) { doors_use(); }
         doors_tick();
         things_tick();
         sound_tick();
@@ -667,8 +677,11 @@ fn doom_main(): i64 {
             level_intermission();
             level_advance();
             sakshi_info("level transition", 16);
-            # Level advance: carry inventory forward (audit F-G6).
-            if (load_map(0) != 0) {
+            # Level advance: carry inventory forward (audit F-G6). Who died on the tic that
+            # took the exit has none: they start the next map as after any death (W-6).
+            var reborn = 0;
+            if (player_health <= 0) { reborn = 1; }
+            if (load_map(reborn) != 0) {
                 sakshi_error("next map failed", 15);
                 game_running = 0;
                 continue;

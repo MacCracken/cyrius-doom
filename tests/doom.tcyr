@@ -135,6 +135,128 @@ fn iv_cross(ax, ay, bx, by): i64 {
     return doors_walk_trigger(ax << 16, ay << 16, bx << 16, by << 16);
 }
 
+# v0.37.4 — a map of a few lines, made here, so that what stops a rocket, a bullet or a door
+# is tested without a WAD. Sector and side have the same number. Of a line from (x1, y1) to
+# (x2, y2) the right side is `r`; a left side below 0 makes it one-sided.
+fn mm_start(): i64 {
+    map_alloc();
+    map_num_vertexes = 0; map_num_linedefs = 0; map_num_sidedefs = 0; map_num_sectors = 0;
+    map_num_segs = 0; map_num_ssectors = 0; map_num_nodes = 0; map_blockmap = 0; map_reject_ok = 0;
+    return 0;
+}
+fn mm_sector(floor, ceil): i64 {
+    var n = map_num_sectors;
+    memset(map_sectors + n * MAP_SECTOR_SIZE, 0, MAP_SECTOR_SIZE);
+    memset(map_sidedefs + n * MAP_SIDEDEF_SIZE, 0, MAP_SIDEDEF_SIZE);
+    store64(map_sectors + n * MAP_SECTOR_SIZE, floor);
+    store64(map_sectors + n * MAP_SECTOR_SIZE + 8, ceil);
+    store64(map_sidedefs + n * MAP_SIDEDEF_SIZE + 40, n);
+    map_num_sectors = n + 1;
+    map_num_sidedefs = n + 1;
+    return n;
+}
+fn mm_line(x1, y1, x2, y2, flags, special, r, l): i64 {
+    var v = map_num_vertexes;
+    store64(map_vertexes + v * MAP_VERTEX_SIZE, x1 << 16);
+    store64(map_vertexes + v * MAP_VERTEX_SIZE + 8, y1 << 16);
+    store64(map_vertexes + (v + 1) * MAP_VERTEX_SIZE, x2 << 16);
+    store64(map_vertexes + (v + 1) * MAP_VERTEX_SIZE + 8, y2 << 16);
+    map_num_vertexes = v + 2;
+    var i = map_num_linedefs;
+    var b = map_linedefs + i * MAP_LINEDEF_SIZE;
+    store64(b, v); store64(b + 8, v + 1); store64(b + 16, flags); store64(b + 24, special);
+    store64(b + 32, 0); store64(b + 40, r); store64(b + 48, l);
+    map_num_linedefs = i + 1;
+    return i;
+}
+fn mm_ready(): i64 {
+    map_build_linedef_bboxes();
+    doors_init();
+    thing_count = 0;
+    player_x = 0; player_y = 0; player_z = 0; player_angle = 0; player_health = 100; player_armor = 0;
+    return 0;
+}
+# Two rooms with a north-south line between them at x = 200: the near one is 0..128 high.
+fn mm_two_rooms(flags, floor, ceil): i64 {
+    mm_start();
+    mm_sector(0, 128);
+    mm_sector(floor, ceil);
+    if ((flags & ML_TWOSIDED) != 0) { mm_line(200, 0 - 500, 200, 500, flags, 0, 1, 0); }
+    else { mm_line(200, 500, 200, 0 - 500, flags, 0, 0, 0 - 1); }
+    return mm_ready();
+}
+fn mm_thing(ttype, x, y, state, hp): i64 {
+    var cat = CAT_MONSTER;
+    if (ttype == TTYPE_BARREL) { cat = CAT_DECOR; }
+    var i = thing_count;
+    thing_count += 1;
+    thing_fill(i, x << 16, y << 16, 0, 0, ttype, state, cat, 0, 0, thing_default_radius(ttype), 56 << 16, 0,
+      TF_ACTIVE | TF_SOLID | TF_SHOOTABLE, 0);
+    thing_set_health(i, hp);
+    thing_movedir_set(i, DI_NODIR);
+    thing_movecount_set(i, 0);
+    return i;
+}
+# Fly missile m to its end. Where that was, in whole units along x.
+fn mm_fly(m): i64 {
+    var x = 0;
+    for (var n = 0; n < 200; n += 1) {
+        x = fixed_to_int(thing_x(m));
+        if ((thing_flags(m) & TF_ACTIVE) == 0) { return x; }
+        thing_missile_tick(m);
+    }
+    return x;
+}
+fn mm_shot(): i64 { return mm_fly(thing_spawn_missile(0, 0, 0)); }
+# How far a door at rest in state DS_CLOSING comes down on what stands about it, in 200 tics.
+fn mm_close(sec): i64 {
+    var low = 1000;
+    for (var n = 0; n < 200; n += 1) {
+        doors_tick();
+        if (map_sector_ceilh(sec) < low) { low = map_sector_ceilh(sec); }
+    }
+    return low;
+}
+# One tic of the use key, 1 = down.
+fn use_tic(down): i64 {
+    input_flags = 0;
+    if (down == 1) { input_flags = INP_USE; }
+    return input_use_pressed();
+}
+fn use_tics(down, n): i64 {
+    var got = 0;
+    for (var i = 0; i < n; i += 1) { got += use_tic(down); }
+    return got;
+}
+# framebuf_blit on a panel of 640 by 400 at `bpp`: the bytes that are not as they must be,
+# in the picture and in the 64 on either side of the buffer.
+fn blit_bad(bpp, xres, yres): i64 {
+    var bytes = bpp / 8;
+    var size = xres * bytes * yres;
+    var room = alloc(size + 128);
+    memset(room, 0x5A, size + 128);
+    fb_buf = room + 64;
+    fb_bpp = bpp; fb_pitch = xres * bytes; fb_xres = xres; fb_yres = yres;
+    fb_scale = xres / 320; fb_xoff = 0; fb_yoff = 0;
+    framebuf_blit();
+    var bad = 0;
+    for (var g = 0; g < 64; g += 1) {
+        if (load8(room + g) != 0x5A) { bad += 1; }
+        if (load8(room + 64 + size + g) != 0x5A) { bad += 1; }
+    }
+    for (var y = 0; y < yres; y += 1) {
+        for (var x = 0; x < xres; x += 1) {
+            var po = palette + 3 * load8(screen_buf + y / fb_scale * 320 + x / fb_scale);
+            var px = fb_buf + y * fb_pitch + x * bytes;
+            if (load8(px) != load8(po + 2)) { bad += 1; }
+            if (load8(px + 1) != load8(po + 1)) { bad += 1; }
+            if (load8(px + 2) != load8(po)) { bad += 1; }
+        }
+    }
+    fb_buf = 0;
+    return bad;
+}
+
 fn main() {
     alloc_init();
     args_init();
@@ -1647,6 +1769,409 @@ fn main() {
     colormap = wc_map;
 
     # ============================================================
+    test_group("v0.37.4: a line through a square, exactly");
+    # ============================================================
+    mm_start();
+    mm_sector(0, 128);
+    mm_line(0, 0, 100, 100, 0, 0, 0, 0 - 1);
+    mm_line(0, 0, 0, 100, 0, 0, 0, 0 - 1);
+    mm_ready();
+    assert_eq(map_line_in_box(0, 50 << 16, 50 << 16, 1 << 16), 1, "a slant through the middle");
+    assert_eq(map_line_in_box(0, 50 << 16, 71 << 16, 11 << 16), 1, "21 beside it, the corner still reaches");
+    assert_eq(map_line_in_box(0, 50 << 16, 72 << 16, 11 << 16), 0, "22 beside it, the corner touches and no more");
+    assert_eq(map_line_in_box(0, 115 << 16, 115 << 16, 11 << 16), 0, "past its end");
+    assert_eq(map_line_in_box(1, 11 << 16, 50 << 16, 11 << 16), 0, "an edge along the line is no contact");
+    assert_eq(map_line_in_box(1, (11 << 16) - 256, 50 << 16, 11 << 16), 1, "a hair nearer is");
+
+    # ============================================================
+    test_group("v0.37.4: a rocket flies on its own height and radius (RK-1 / P-17)");
+    # ============================================================
+    # From the origin along x, 32 above the floor, to where it went off.
+    mm_two_rooms(ML_TWOSIDED, 32, 128);
+    assert(mm_shot() > 300, "over a ledge of 32, which no player can step on");
+    mm_two_rooms(ML_TWOSIDED, 33, 128);
+    var v74_rk = mm_shot();
+    assert(v74_rk < 200 - 11 + 1 && v74_rk > 150, "a ledge of 33 stops it, in front of the line");
+    mm_two_rooms(ML_TWOSIDED, 0, 40);
+    assert(mm_shot() > 300, "through a gap of 40, too low for a player");
+    mm_two_rooms(ML_TWOSIDED, 0, 39);
+    assert(mm_shot() < 200, "39 is too low for the rocket as well");
+    mm_two_rooms(ML_TWOSIDED | ML_BLOCKING | ML_BLOCKMONSTERS, 0, 128);
+    assert(mm_shot() > 300, "a line that only blocks walking does not stop it");
+    mm_two_rooms(ML_TWOSIDED, 0 - 200, 128);
+    assert(mm_shot() > 300, "nor does a drop");
+    mm_two_rooms(0, 0, 0);
+    assert(mm_shot() < 200, "a wall does");
+    # Along a wall: 12 beside it is free, 10 is not.
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    mm_line(1000, 12, 0 - 100, 12, 0, 0, 0, 0 - 1);
+    mm_ready();
+    assert(mm_shot() > 300, "12 units beside a wall it flies on");
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    mm_line(1000, 10, 0 - 100, 10, 0, 0, 0, 0 - 1);
+    mm_ready();
+    assert(mm_shot() < 60, "10 units beside one it scrapes it");
+    # Point blank: no wall between the player and the muzzle is skipped.
+    for (var v74_pbx = 1; v74_pbx <= 42; v74_pbx += 1) {
+        mm_start();
+        mm_sector(0, 128);
+        mm_line(v74_pbx, 500, v74_pbx, 0 - 500, 0, 0, 0, 0 - 1);
+        mm_ready();
+        assert(mm_shot() < v74_pbx, "a wall in front of the player stops it, however near");
+    }
+    # Its own radius for a hit, too: 11 + 20 beside a monster's middle and not 16 + 20.
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    mm_thing(TTYPE_IMP, 120, 33, STATE_CHASE, 1000);
+    assert(mm_shot() > 300, "33 beside an imp it flies by");
+    assert_eq(thing_health(0), 1000, "and leaves it whole");
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    mm_thing(TTYPE_IMP, 120, 20, STATE_CHASE, 1000);
+    assert(mm_shot() < 120, "20 beside it, it hits");
+    assert(1000 - thing_health(0) >= 20 + 100, "for the blow and the blast");
+    mm_two_rooms(0, 0, 0);
+    mm_thing(TTYPE_IMP, 208, 0, STATE_CHASE, 1000);
+    mm_shot();
+    assert_eq(thing_health(0), 1000, "nothing reaches through a wall");
+    # The step from 172 to 192 meets the wall at 200 and this one's side at once. It takes
+    # the blow, not the blast alone, which is 124 at the most from where the rocket stays.
+    var v74_blow = 0;
+    for (var v74_bl = 0; v74_bl < 8; v74_bl += 1) {
+        mm_two_rooms(0, 0, 0);
+        mm_thing(TTYPE_IMP, 190, 28, STATE_CHASE, 1000);
+        mm_shot();
+        if (1000 - thing_health(0) > v74_blow) { v74_blow = 1000 - thing_health(0); }
+    }
+    assert(v74_blow > 128, "hit in the corner by a wall, it takes the blow as well");
+
+    # ============================================================
+    test_group("v0.37.4: the BFG can be fired (G-11)");
+    # ============================================================
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    input_flags = 0;
+    player_weapons = 6;
+    player_weapon = 2;
+    player_weapon_next = 0;
+    weapon_fire_frame = 0;
+    player_ammo_cells = 0;
+    assert_eq(player_give_weapon(8, AMMO_CELLS, 40), 1, "it is taken");
+    assert_eq(player_weapon, 8, "and in hand");
+    assert_eq(player_current_ammo(), 40, "the status bar counts its cells");
+    player_ammo_cells = 79;
+    assert_eq(player_try_fire(), 1, "a shot");
+    assert_eq(player_ammo_cells, 39, "is 40 cells");
+    assert_eq(player_try_fire(), 0, "39 are none");
+    assert_eq(player_ammo_cells, 39, "and stay");
+    # The ball takes the first one; the rays, from the player, take what stands about.
+    mm_thing(TTYPE_BARON, 150, 0, STATE_CHASE, 5000);
+    mm_thing(TTYPE_BARON, 150, 100, STATE_CHASE, 5000);
+    mm_thing(TTYPE_BARON, 0 - 150, 0, STATE_CHASE, 5000);
+    player_hitscan();
+    assert_eq(thing_type(3), TTYPE_BFG_BALL, "it sends a ball");
+    mm_fly(3);
+    assert(5000 - thing_health(0) >= 100 + 15, "that hurts what it hits");
+    assert(5000 - thing_health(1) >= 15, "and one beside it");
+    assert_eq(thing_health(2), 5000, "but none behind the player");
+    # Without the rays, which come from the player and reach 1024 units: the ball alone.
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    mm_thing(TTYPE_BARON, 150, 0, STATE_CHASE, 5000);
+    var v74_ball = thing_spawn_bfg_ball(0, 0, 0);
+    player_x = 0 - (5000 << 16);
+    mm_fly(v74_ball);
+    var v74_bd = 5000 - thing_health(0);
+    assert(v74_bd >= 100 && v74_bd <= 800 && v74_bd % 100 == 0, "the ball's own blow is 1 to 8 times 100");
+
+    # ============================================================
+    test_group("v0.37.4: the number keys are vanilla's (P-13)");
+    # ============================================================
+    player_weapons = 6;
+    assert_eq(weapon_for_key(1), 1, "1 is the fist");
+    assert_eq(weapon_for_key(5), 5, "5 the launcher");
+    assert_eq(weapon_for_key(6), 7, "6 the plasma gun");
+    assert_eq(weapon_for_key(7), 8, "7 the BFG");
+    player_weapons = 6 | (1 << 6);
+    assert_eq(weapon_for_key(1), 6, "1 is the chainsaw once there is one");
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    player_weapon = 2;
+    input_weapon = 1;
+    player_tick();
+    assert_eq(player_weapon, 6, "and takes it");
+    player_tick();
+    assert_eq(player_weapon, 6, "held down, it stays");
+    input_weapon = 6;
+    player_tick();
+    assert_eq(player_weapon, 6, "6 without a plasma gun does nothing");
+    input_weapon = 0;
+
+    # ============================================================
+    test_group("v0.37.4: no weapon change cuts a shot short");
+    # ============================================================
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    player_weapons = 6 | (1 << 5);
+    player_ammo_rockets = 10;
+    player_ammo_shells = 0;
+    player_weapon = 5;
+    render_set_weapon(5);
+    input_flags = INP_FIRE;
+    player_tick();
+    assert_eq(player_ammo_rockets, 9, "a rocket is away");
+    player_give_weapon(3, AMMO_SHELLS, 8);
+    assert_eq(player_weapon, 5, "a shotgun picked up now waits");
+    var fgt = 0;
+    while (player_weapon == 5 && fgt < 100) { player_tick(); fgt += 1; }
+    assert_eq(player_ammo_rockets, 9, "no second rocket before it");
+    assert_eq(player_weapon, 3, "then it is in hand");
+    assert(fgt >= 20, "20 tics after the shot and not at once");
+    assert_eq(player_ammo_shells, 7, "and fires");
+    input_flags = 0;
+    # The choice can be taken back, and outlives the level.
+    player_select_weapon(5);
+    player_select_weapon(3);
+    while (weapon_fire_frame != 0) { player_tick(); }
+    player_tick();
+    assert_eq(player_weapon, 3, "the weapon in hand takes the choice back");
+    weapon_fire_frame = 1;
+    player_select_weapon(5);
+    if (player_start == 0) { player_start = alloc(24); memset(player_start, 0, 24); }
+    player_spawn_at_start();
+    assert_eq(player_weapon, 5, "a new level starts with the weapon that was chosen");
+    assert_eq(player_weapon_next, 0, "and none is waiting");
+    weapon_fire_frame = 0;
+
+    # ============================================================
+    test_group("v0.37.4: a bullet stops at the first body (P-15)");
+    # ============================================================
+    # A zombieman 600 units east of the player fires 200 times.
+    p_random_seed(0x13572468);
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    mm_thing(TTYPE_ZOMBIEMAN, 600, 0, STATE_CHASE, 20);
+    assert_eq(thing_bullet_body(0), 0 - 1, "nothing in the way");
+    var bb = mm_thing(TTYPE_BARREL, 300, 9, STATE_SPAWN, 100000);
+    assert_eq(thing_bullet_body(0), bb, "a barrel is");
+    for (var bs = 0; bs < 200; bs += 1) { thing_hitscan_player(0); }
+    assert_eq(player_health, 100, "the player behind it is not hit");
+    assert(thing_health(bb) < 100000, "the barrel is");
+    thing_set_y(bb, 11 << 16);
+    assert_eq(thing_bullet_body(0), 0 - 1, "11 beside the line it is no cover");
+    thing_set_y(bb, 0);
+    thing_set_z(bb, 0 - (64 << 16));
+    assert_eq(thing_bullet_body(0), 0 - 1, "nor in a pit");
+    thing_set_z(bb, 40 << 16);
+    assert_eq(thing_bullet_body(0), 0 - 1, "nor on a ledge above");
+    thing_set_z(bb, 0);
+    thing_set_x(bb, 0 - (100 << 16));
+    assert_eq(thing_bullet_body(0), 0 - 1, "nor behind the player");
+    thing_set_x(bb, 700 << 16);
+    assert_eq(thing_bullet_body(0), 0 - 1, "nor behind the gun");
+    thing_set_x(bb, 300 << 16);
+    var bi = mm_thing(TTYPE_IMP, 500, 0, STATE_CHASE, 60);
+    assert_eq(thing_bullet_body(0), bi, "the nearest one counts");
+    thing_damage(bi, 1000);
+    assert_eq(thing_bullet_body(0), bb, "while it stands, and not as it falls");
+    assert_eq(player_fire_ray(0, 2048 << 16, 5), bb, "nor does it take the player's shots");
+    assert_eq(thing_health(bi), 60 - 1000, "at all");
+
+    # ============================================================
+    test_group("v0.37.4: a hunt does not end behind a corner (AI-1)");
+    # ============================================================
+    p_random_seed(0x13572468);
+    mm_two_rooms(0, 0, 0);
+    mm_thing(TTYPE_DEMON, 400, 0, STATE_CHASE, 150);
+    var gave_up = 0;
+    for (var gt = 0; gt < 600; gt += 1) {
+        thing_ai_tick(0);
+        if (thing_state(0) != STATE_CHASE) { gave_up += 1; }
+    }
+    assert_eq(gave_up, 0, "600 tics without a view of the player, and still on the way");
+
+    # ============================================================
+    test_group("v0.37.4: a kill counts when it is made (P-16)");
+    # ============================================================
+    mm_two_rooms(ML_TWOSIDED, 0, 128);
+    level_kills = 0;
+    mm_thing(TTYPE_IMP, 400, 0, STATE_CHASE, 60);
+    mm_thing(TTYPE_BARREL, 1000, 0, STATE_SPAWN, 20);
+    thing_damage(0, 59);
+    assert_eq(level_kills, 0, "a wound does not");
+    thing_damage(0, 1);
+    assert_eq(level_kills, 1, "the last point does, at once");
+    thing_damage(0, 100);
+    for (var kt = 0; kt < 40; kt += 1) { thing_ai_tick(0); }
+    assert_eq(thing_state(0), STATE_DEAD, "it comes to rest");
+    assert_eq(level_kills, 1, "and is not counted again");
+    thing_damage(1, 20);
+    assert_eq(level_kills, 1, "a barrel is no kill");
+
+    # ============================================================
+    test_group("v0.37.4: one push of the use key is one use (U-10)");
+    # ============================================================
+    var pm_was = present_mode;
+    var ls_was = lockstep_on;
+    present_mode = PM_WINDOW;
+    lockstep_on = 0;
+    use_quiet = 0;
+    assert_eq(use_tic(1), 1, "a window: the push");
+    assert_eq(use_tics(1, 100), 0, "held, no more");
+    assert_eq(use_tic(0), 0, "let go of");
+    assert_eq(use_tic(1), 1, "and pushed again on the next tic");
+    present_mode = PM_FB0;
+    lockstep_on = 1;
+    use_tic(0);
+    assert_eq(use_tics(1, 9), 1, "the harness: the same");
+    use_tic(0);
+    assert_eq(use_tic(1), 1, "again");
+    lockstep_on = 0;
+    use_tics(0, 100);
+    # A tty: one byte, up to 660 ms of nothing, then the repeats every third tic.
+    assert_eq(use_tic(1), 1, "a tty: the push");
+    assert_eq(use_tics(0, 23), 0, "the wait for the first repeat");
+    var tty_got = 0;
+    for (var ut = 0; ut < 60; ut += 1) { tty_got += use_tic(1); tty_got += use_tics(0, 2); }
+    assert_eq(tty_got, 0, "the repeats are no pushes");
+    use_tics(0, 22);
+    assert_eq(use_tic(1), 1, "after 24 quiet tics the next one is");
+    present_mode = PM_WINDOW;
+    use_tics(0, 100);
+    input_use_hold();
+    assert_eq(use_tics(1, 5), 0, "a key that is down when a level starts does nothing");
+    use_tic(0);
+    assert_eq(use_tic(1), 1, "until it is pushed anew");
+    present_mode = pm_was;
+    lockstep_on = ls_was;
+    input_flags = 0;
+
+    # ============================================================
+    test_group("v0.37.4: a push turns a moving door round (U-5)");
+    # ============================================================
+    # A door, sector 1, from x = 40 to 56, between two rooms. Shut at the start.
+    mm_start();
+    mm_sector(0, 128);
+    mm_sector(0, 0);
+    mm_sector(0, 128);
+    mm_line(40, 0 - 64, 40, 64, ML_TWOSIDED, 0, 1, 0);
+    mm_line(56, 64, 56, 0 - 64, ML_TWOSIDED, 0, 1, 2);
+    # Its face to the player: the front side is the room's.
+    store64(map_linedefs + 0 * MAP_LINEDEF_SIZE, 1); store64(map_linedefs + 0 * MAP_LINEDEF_SIZE + 8, 0);
+    store64(map_linedefs + 0 * MAP_LINEDEF_SIZE + 24, 1);
+    store64(map_linedefs + 0 * MAP_LINEDEF_SIZE + 40, 0); store64(map_linedefs + 0 * MAP_LINEDEF_SIZE + 48, 1);
+    mm_ready();
+    doors_use();
+    iv_ticks(20);
+    assert_eq(iv_ceil(1), 40, "a push opens it, 2 units a tic");
+    doors_use();
+    iv_ticks(5);
+    assert_eq(iv_ceil(1), 30, "another while it opens, and it comes down");
+    doors_use();
+    iv_ticks(3);
+    assert_eq(iv_ceil(1), 36, "another, and it goes up again");
+    iv_ticks(60);
+    assert_eq(iv_ceil(1), 124, "all the way");
+    assert_eq(door_state(0), DS_OPEN, "and waits");
+    doors_use();
+    iv_ticks(62);
+    assert_eq(iv_ceil(1), 0, "a push shuts one that waits");
+    assert_eq(door_find_sector(1), 0 - 1, "and it is done");
+    # A door that was opened for good is not shut by its own line, nor is a lift.
+    door_open_stay(1);
+    iv_ticks(5);
+    doors_use();
+    iv_ticks(100);
+    assert_eq(iv_ceil(1), 124, "a door on its way to stay open goes on");
+    store64(map_linedefs + 24, 26);
+    store64(map_sectors + MAP_SECTOR_SIZE + 8, 0);
+    player_keys = 0;
+    door_open(1);
+    iv_ticks(10);
+    doors_use();
+    iv_ticks(5);
+    assert_eq(iv_ceil(1), 30, "a blue door does not turn without the key");
+    player_keys = KEY_CARD_BLUE;
+    doors_use();
+    iv_ticks(5);
+    assert_eq(iv_ceil(1), 20, "and does with it");
+    player_keys = 0;
+
+    # ============================================================
+    test_group("v0.37.4: a door does not close on half a body (U-12)");
+    # ============================================================
+    # The door is open at 124 and waits. No nodes here, so no middle is ever inside it.
+    store64(map_linedefs + 24, 1);
+    door_free(0);
+    store64(map_sectors + MAP_SECTOR_SIZE + 8, 0);
+    door_open(1);
+    iv_ticks(62);
+    player_x = 25 << 16;                               # 15 from the door's face
+    door_set_state(0, DS_CLOSING);
+    assert_eq(mm_close(1), 56, "the player's shoulder holds it, at their height");
+    player_x = 24 << 16;                               # 16: as near as to a shut door
+    door_set_state(0, DS_CLOSING);
+    assert_eq(mm_close(1), 0, "one unit back it shuts");
+    door_open(1);
+    iv_ticks(62);
+    player_x = 0 - (500 << 16);
+    var hb = mm_thing(TTYPE_DEMON, 71, 0, STATE_CHASE, 150);
+    door_set_state(0, DS_CLOSING);
+    assert_eq(mm_close(1), 56, "nor on a monster's, from the other side");
+    thing_set_x(hb, 73 << 16);
+    door_set_state(0, DS_CLOSING);
+    assert_eq(mm_close(1), 0, "a 20-unit monster 17 away, where it may stand, is no hindrance");
+    door_open(1);
+    iv_ticks(62);
+    thing_set_x(hb, 71 << 16);
+    thing_damage(hb, 1000);
+    for (var ct = 0; ct < 20; ct += 1) { thing_ai_tick(hb); }
+    door_set_state(0, DS_CLOSING);
+    assert_eq(mm_close(1), 0, "nor is a corpse");
+    # On a floor 16 higher the room under the door is so much less.
+    store64(map_sectors, 16);
+    door_open(1);
+    iv_ticks(62);
+    player_x = 25 << 16;
+    player_z = 16 << 16;
+    door_set_state(0, DS_CLOSING);
+    assert_eq(mm_close(1), 72, "it is measured from the floor the body stands on");
+
+    # ============================================================
+    test_group("v0.37.4: a point in no sector (G-13)");
+    # ============================================================
+    mm_start();
+    assert_eq(map_point_sector(0, 0), 0 - 1, "no map");
+    mm_sector(0, 128);
+    mm_sector(8, 128);
+    mm_line(0, 0, 0, 64, ML_TWOSIDED, 0, 1, 0);
+    memset(map_segs, 0, 2 * MAP_SEG_SIZE);
+    map_num_segs = 1;
+    store64(map_ssectors, 1); store64(map_ssectors + 8, 0);
+    map_num_ssectors = 1;
+    assert_eq(map_point_sector(0, 0), 1, "one leaf and no nodes: the leaf's sector");
+    store64(map_segs + 32, 1);
+    assert_eq(map_point_sector(0, 0), 0, "or the one on its other side");
+    store64(map_linedefs + 48, 0 - 1);
+    assert_eq(map_point_sector(0, 0), 0 - 1, "a seg on a side that is not there: none, and not sector 0");
+
+    # ============================================================
+    test_group("v0.37.4: 24 bits a pixel (F-R5)");
+    # ============================================================
+    assert_eq(framebuf_format_ok(16) + framebuf_format_ok(24) + framebuf_format_ok(32), 3, "16, 24 and 32 are drawn");
+    assert_eq(framebuf_format_ok(8) + framebuf_format_ok(15) + framebuf_format_ok(4), 0, "nothing else is");
+    var scr_was = screen_buf;
+    var fbs_was = fb_scale;
+    screen_buf = alloc(SCREEN_SIZE);
+    for (var fi = 0; fi < SCREEN_SIZE; fi += 1) { store8(screen_buf + fi, (fi * 31 + fi / 320) & 0xFF); }
+    var pal24 = alloc(768);
+    for (var fp = 0; fp < 768; fp += 1) { store8(pal24 + fp, (fp * 7 + 3) & 0xFF); }
+    framebuf_set_palette(pal24);
+    assert_eq(blit_bad(24, 320, 200), 0, "a picture that fills a 24-bit panel, and not a byte beside it");
+    assert_eq(blit_bad(24, 640, 400), 0, "twice its size");
+    assert_eq(blit_bad(32, 640, 400), 0, "32 bits as before");
+    screen_buf = scr_was;
+    fb_scale = fbs_was;
+    fb_bpp = 0; fb_pitch = 0; fb_xres = 0; fb_yres = 0;
+
+    # Back to no map, for what follows.
+    mm_start();
+    thing_count = 0;
+
+    # ============================================================
     test_group("v0.37.1: a patch never writes outside the screen");
     # ============================================================
     # Two columns share one post of 250 rows. Each draw hangs over two edges: right
@@ -1990,6 +2515,41 @@ fn main() {
         assert_eq(map_load("E1M1"), 0, "E1M1 reloads");
         texture_build_map_caches();
         assert(sidedef_tex_mid(wp_sd) >= 0, "cache rebuilt after map reload");
+
+        # ============================================================
+        test_group("status: the ARMS numbers are the keys (v0.37.4, P-13)");
+        # ============================================================
+        # Each number lights for the weapon its key takes: 6 for the plasma gun, 7 for the
+        # BFG. The chainsaw lit 6.
+        var ar_screen = screen_buf;
+        var ar_a = alloc(SCREEN_SIZE);
+        var ar_b = alloc(SCREEN_SIZE);
+        status_init_font();
+        var ar_diff = alloc(9 * 8);
+        for (var arw = 6; arw <= 8; arw += 1) {
+            memset(ar_a, 0, SCREEN_SIZE);
+            memset(ar_b, 0, SCREEN_SIZE);
+            player_weapon = 2;
+            player_weapons = 6;
+            screen_buf = ar_a;
+            status_render();
+            player_weapons = 6 | (1 << arw);
+            screen_buf = ar_b;
+            status_render();
+            # The first column that changes, 0 when none does.
+            var ar_x = 0;
+            for (var arx = 319; arx > 0; arx -= 1) {
+                for (var ary = 0; ary < 200; ary += 1) {
+                    if (load8(ar_a + ary * 320 + arx) != load8(ar_b + ary * 320 + arx)) { ar_x = arx; }
+                }
+            }
+            store64(ar_diff + arw * 8, ar_x);
+        }
+        screen_buf = ar_screen;
+        assert_eq(load64(ar_diff + 48), 0, "the chainsaw lights no number");
+        assert(load64(ar_diff + 56) >= 123 && load64(ar_diff + 56) < 128, "the plasma gun lights the 6");
+        assert(load64(ar_diff + 64) >= 135 && load64(ar_diff + 64) < 140, "the BFG lights the 7");
+        player_weapons = 6;
 
         # ============================================================
         test_group("status: name-scratch lump lookup (R-2)");

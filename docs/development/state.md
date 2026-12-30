@@ -20,7 +20,9 @@
 > E1M1 field reports (EF-1 corpse-decor frame clobber on tick 1 — invisible to tick-0 `--ppm`;
 > EF-2 deaf/ambush THINGS bit parsed but never honored).
 >
-> **Last refresh**: 2026-12-30 (**v0.37.3 — the program for AGNOS in the release**, `doom-agnos`, 279,408 B. No source change but the banner. Planned slots v0.37.3–v0.37.9 moved up one.)
+> **Last refresh**: 2026-12-30 (**v0.37.4 — the open bugs.** Every open bug of the roadmap fixed: see the CHANGELOG. 760 WAD-free in eight files / 896 full, mutation 46/46, fuzz ×8, 61 captures + 603 AI lines identical, AGNOS QEMU 64,000/64,000, playthrough to the finale in 182,808 tics with 5 deaths (148,119 and 2 before: monsters do not give up any more). The roadmap is reorganized: features are minors (v0.38.0 to v0.46.0), repairs and checks are patches.)
+>
+> **Prior refresh**: 2026-12-30 (**v0.37.3 — the program for AGNOS in the release**, `doom-agnos`, 279,408 B. No source change but the banner. Planned slots v0.37.3–v0.37.9 moved up one.)
 >
 > **Prior refresh**: 2026-12-29 (**v0.37.2 — the window from cylander.** DOOM's Wayland client and setu backend are gone; cylander 0.2.1, takhti 0.1.0 and setu 0.10.0 are vendored, and both desktops are in every build. First honest proof of DOOM as a window on aethersafha (QEMU, plain kernel). A tap shorter than a tick counts; a closed window ends the game from every menu. Rendering and AI byte-identical to v0.37.1. 426/33/14/22/15/12/16/60 + 745 full, fuzz ×8, lock 32/0, AGNOS QEMU full screen 64,000/64,000.)
 >
@@ -83,7 +85,7 @@
 
 ## Current version
 
-**[`VERSION`](../../VERSION)** = `0.37.1` (single source of truth — `cyrius.cyml` reads it via `${file:VERSION}`).
+**[`VERSION`](../../VERSION)** = `0.37.4` (single source of truth — `cyrius.cyml` reads it via `${file:VERSION}`).
 
 | Surface | Pin |
 |---|---|
@@ -98,6 +100,7 @@
 
 | Metric | Value |
 |---|---|
+| `build/doom` (v0.37.4, cycc **6.7.24**) | **445,912 B** plain / **312,832 B** release / **437,368 B** agnos, **287,728 B** agnos release (`doom-agnos`): +8,328 / +8,320 / +8,328 / +8,320 vs v0.37.3. Instructions per world tick at the start positions of E1M1 / E1M5 / E1M9: 33,309 / 190,705 / 99,756, as in v0.37.3; a `--ppm` run is the same to within 400 of 55 to 69 million. Bench, pinned to one core of a loaded machine, best of 5: `render_frame` 318 → 316 µs, spawned frame 477 → 480 µs, `things_tick` 3.3 → 2.8 µs. |
 | `build/doom` (v0.37.2, cycc **6.7.24**) | **437,584 B** plain / **304,512 B** release / **429,040 B** agnos: cylander with both desktops, in place of one backend for each target. In a window E1M1 takes 5.53 G instructions in 6 s where v0.37.1 took 5.25 G, 4 % more cycles: the border is drawn with every frame. |
 | `build/doom` (v0.37.1, cycc **6.7.24**) | **383,216 B** plain / **262,792 B** release / **395,688 B** agnos — −168,176 / −87,896 / −155,328 vs v0.37.0, from the compiler and the shorter stdlib list. Dead code removed by `CYRIUS_DCE=1`: 701 fns / 120,319 B. A clean resolve reproduces release `29e8290a…`, agnos `0c10170b…` and plain `121e3bb0…` byte for byte. Instructions per frame (mean of nine maps, view turning, sprites, weapon and status bar drawn): 16.70 M → 6.29 M; the new compiler and deps by themselves reach 7.45 M. World tick (`--ai-probe`, ticks 101 to 450, mean of nine maps): 335,000 → 126,000. Bench, 7 alternating rounds vs v0.37.0 on a loaded machine, best average: `render_frame` 816 → 345 µs, spawned frame 1,012 → 421 µs, `things_tick` 8.1 → 3.0 µs, `status_render` 259 → 65 µs. |
 | `build/doom` (v0.37.0, cycc **6.7.18**) | **551,392 B** plain / **350,688 B** release / **551,016 B** agnos — +8,408 / +8,408 / +4,256 vs v0.36.3: the `--lockstep` record writer (`src/lockstep.cyr`), compiled into AGNOS but unreachable there. Dead code removed by `CYRIUS_DCE=1`: 852 fns / 201,375 B, unchanged. A clean resolve reproduces release `6bcde1aa…`, agnos `d364d277…` and plain `812c74b2…` byte for byte. Bench: 3 interleaved rounds vs a v0.36.3 build on a loaded machine (playthrough runs alongside), best of 3: `render_frame` 408.8 → 404.9 µs, spawned frame 598.7 → 598.7 µs, the rest within noise; ~7% above v0.36.3's quiet-machine absolutes from the load alone. |
@@ -121,7 +124,23 @@
 
 Frame-time budget: 22 ms per tick @ 35 Hz. Current: about 50× headroom (E1M1 with things spawned, 0.42 ms on a loaded machine).
 
-## Gates (last green, 2026-12-29 — **v0.37.2**, cycc **6.7.24** true pin)
+## Gates (last green, 2026-12-30 — **v0.37.4**, cycc **6.7.24** true pin)
+
+| Gate | Result |
+|---|---|
+| `cyrius build` (all targets, `--aarch64` too) | OK, no compile warnings. Lock **32 / 0**, unchanged. |
+| `cyrius test` — every `tests/*.tcyr` | **574 / 33 / 14 / 22 / 18 / 12 / 16 / 71**, 0 failed (`doom` +148, `regression_menu` +3, `window` +11). |
+| `./build/test_doom wad/DOOM1.WAD` | **896 / 896**. |
+| Mutation | **46 / 46**: each fix reverted on its own. |
+| **Playthrough** | **E1M1 → E1M8 finale**, HMP: 182,808 tics (87 game-min), **5 deaths** (E1M5 1, E1M6 2, E1M7 2), per-map table in the CHANGELOG. Harder than v0.37.3 (148,119 tics, 2 deaths), from AI-1. The bot needed three things for it: to wait for its hunter behind a corner, to fight after six retreats that cost nothing, and to keep out of teleporters. Four settings were tried on the full run at once. This one was followed to the end, and the others were stopped when they had fallen behind. **Reproduced**: the plain and the release program with the same decision log, 3,982 lines but for the wall clock; 12 minutes on a quieter machine. |
+| Capture A/B vs v0.37.3 | **61 PPMs + 603 `--ai-probe` lines identical**, plain and release. |
+| Behaviour, 45 stagings, 350 / 1,050 tics | Wakes the same (87). Still hunting at the end 44 → 50 / 23 → 33, asleep again 2,809 → 2,797 / 2,812 → 2,797: AI-1. Sight checks +0.5 % / +1.2 %. |
+| W-6, three maps, old and new program | A dead player with keys down moved in v0.37.3 on all three and stays where they fell in v0.37.4. |
+| fuzz **×8** | clean at full iteration counts. |
+| **AGNOS QEMU** (`doom-directmap-smoke.sh`, agnos 1.59.1, final release `doom_agnos` `2f477a59…`) | Boots v0.37.4; **64,000 / 64,000** 6× blocks exact vs the Linux E1M1 frame at origin (64, 424); control against E1M2's 30,547. |
+| Not run | A 24-bit panel, a PC speaker beside a sound card, AGNOS on iron, the BFG in a registered WAD. |
+
+## Gates (prior, 2026-12-29 — **v0.37.2**, cycc **6.7.24** true pin)
 
 | Gate | Result |
 |---|---|
@@ -136,7 +155,7 @@ Frame-time budget: 22 ms per tick @ 35 Hz. Current: about 50× headroom (E1M1 wi
 | **AGNOS QEMU, the whole screen** (`doom-directmap-smoke.sh`) | **64,000 / 64,000** 6× blocks exact vs the Linux E1M1 frame at origin (64, 424); control against E1M2's 30,547. Its floor-band gate still false-FAILs. |
 | Hyprland 0.57.2, headless | Beside v0.37.1: 1.5 s of W, 0.7 s of Right and F lead to the same view. 1280 × 900, 700 × 500, 330 × 210. Tab and Q by a short tap work, which v0.37.1 missed. |
 
-## Gates (last green, 2026-12-24 — **v0.37.1**, cycc **6.7.24** true pin)
+## Gates (prior, 2026-12-24 — **v0.37.1**, cycc **6.7.24** true pin)
 
 | Gate | Result |
 |---|---|
@@ -395,10 +414,14 @@ The 6.4.78 baselines were captured **first**, from a rebuild proven byte-identic
 
 ## In-flight slot map
 
+**Since v0.37.4 the plan is in [`roadmap.md`](roadmap.md) alone**: minors v0.38.0 to v0.46.0 for what adds to the game, patches for
+repairs and checks, and the critical path is one release, X11 (v0.45.0). What follows is the history as it was written.
+
 Current arc: **v0.35.x gameplay** (v0.35.0 sight+wake → v0.35.1 movement repairs → v0.35.2 the 8-direction chase → v0.35.3 thing physics → v0.35.4 real thing-z → v0.35.5 toolchain 6.6.2 → **v0.35.6 toolchain 6.6.6 + the interactables review** → **v0.35.7 the `top_off` sprite anchor** → **v0.35.8 Episode end** → **v0.35.9 toolchain 6.6.20**), closed out by **v0.36.0** (toolchain 6.7.9), then **v0.36.1** (toolchain 6.7.18, setu 0.9.1) and **v0.36.2** (code audit and repairs), then **v0.36.3** (bsp 1.3.2), then **v0.37.0** (the scripted playthrough — v1.0.0 item 1) and **v0.37.1** (toolchain 6.7.24 and the performance pass that waited for it). **Moved at v0.37.1**: the planned slots v0.37.1–v0.37.7 are now v0.37.2–v0.37.8. **Moved at v0.36.0**: the planned slots are now v0.37.0 (the playthrough) through v0.37.6, desktop polish v0.37.7, mouse v0.38.0, X11 v0.39.0, OPL2 v0.40.0, then v1.0.0; [`roadmap.md`](roadmap.md) has the old → new table and overrides every slot number that follows in this paragraph. **Renumbered at v0.35.9**: the toolchain cut took the playthrough's number, so every planned slot moved up one — the playthrough is **v0.35.10**, Interactables II v0.35.11, Items II v0.35.12, …. **Renumbered at v0.35.8**: the scripted E1M1 → E1M8 playthrough (v1.0.0-1) became its own slot, **v0.35.9** — now the critical path with v0.37.0 — and every later slot moved up one (Interactables II v0.35.10, Items II v0.35.11, …). **Renumbered again at v0.35.6**: v0.35.5 / v0.35.6 went to unplanned cuts, so every planned slot moved up two in the same order, and the review's follow-ups became **v0.35.9 Interactables II** and **v0.35.10 Items II**; the critical path is now **v0.35.8** (Episode end: teleports, boss floor, sector 11 + damaging floors, finale) and v0.37.0 (X11). The history below is kept as written at the time. **Roadmap slot labels were flattened at the v0.35.2 cut** — the letter-suffixed slots (`v0.35.1a/1b/1c`, `v0.35.4b`) are gone; every item now lives in a numbered release, and the 0.35.x tail shifted by +2 (episode-end, the critical path, is now **v0.35.4**). [`roadmap.md`](roadmap.md) was reorganized at the v0.34.6 cut into **16 pinned releases** (v0.34.7 → v1.0.0) plus four labelled holding groups; the old "v0.28.x graphics arc" framing is retired (0.28.5/.6/.11 all shipped long ago under other version numbers). **Critical path to v1.0.0 is two releases**: **v0.35.4** (episode-end — `level_advance` still wraps E1M8→E1M1, so the game cannot be finished; renumbered from v0.35.2 when the slot labels were flattened) and v0.37.0 (native X11 — the only unmet display-backend item). **The deep perf pass stays gated on cyrius v6.5.x Performance-Quality — re-measured 2026-08-01 on the 6.5.4 pin and the gate did NOT open**: `CYRIUS_IR=3` miscompiles doom (see Known issue #4), so HOLD-C stands on evidence rather than on the upstream 6.5.2 announcement. The pin itself moved to **6.5.4** at the v0.35.1 cut, byte-identical.
 
 | Slot | Status | What |
 |---|---|---|
+| **v0.37.4** | **RELEASE-READY 2026-12-30** (all targets / 574 + 33 + 14 + 22 + 18 + 12 + 16 + 71 WAD-free, **896** full / mutation 46/46 / fuzz ×8 / 61 captures + 603 AI lines identical / playthrough to the finale, 5 deaths / **AGNOS QEMU 64,000/64,000**) | **The open bugs, and the roadmap reorganized.** |
 | **v0.37.3** | **RELEASE-READY 2026-12-30** (**AGNOS QEMU: installed from its package by ark, and a window of the desktop**) | **The program for AGNOS in the release.** No game or render change. |
 | **v0.37.2** | **RELEASE-READY 2026-12-29** (all targets + clean-from-scratch / 426 + 33 + 14 + 22 + 15 + 12 + 16 + 60 WAD-free, **745** full / fuzz ×8 / 115 captures + 603 AI lines identical / playthrough to the finale / **AGNOS QEMU: a window of the desktop, and 64,000/64,000 on the whole screen**) | **The window from cylander.** No game or render change. |
 | **v0.37.1** | **RELEASE-READY 2026-12-24** (all targets + clean-from-scratch / 447 + 33 + 14 + 22 + 14 + 12 + 16 WAD-free, **766** full / fuzz ×8 / 61 captures + 603 AI lines identical / playthrough to the finale, same table as v0.37.0 / deps 32-0 / **AGNOS QEMU 64,000/64,000**) | **Toolchain 6.7.18 → 6.7.24, bsp 1.3.3, vani 1.3.2, setu 0.9.2, the held performance pass.** No game or render change. |
@@ -484,7 +507,7 @@ After 0.28.x: **v0.29.x** O4 micro-perf pass (shipped at v0.37.1) + deep rendere
 
 | # | Issue | Workaround |
 |---|---|---|
-| 7 | **RK-1 (v0.37.0, open — slotted v0.37.6)**: the player's rocket moves only where `player_check_position` allows (`thing_missile_tick`) — the player's radius (16, not the rocket's 11), steps and headroom from the player's floor rather than the rocket's own z, stopped by `ML_BLOCKING`. It goes off early near walls and on step lips. Evidence: [`2026-11-11-lockstep-playthrough.md`](../audit/2026-11-11-lockstep-playthrough.md) §4. | Gameplay only, no safety impact (it stops early, never late). The playthrough bot walks a rocket's first 240 units through the same rule before firing (`bot.py` `rocket_clear`). |
+| 7 | **RESOLVED in v0.37.4** — RK-1: the player's rocket moved only where the player could walk. It flies on its own radius (11), height (8) and z now (`missile_fits`). | Resolved — the playthrough bot plans with the same rule (`bot.py` `rocket_clear`). |
 | 5 | **RESOLVED in v0.35.1** — the thing-sector cache was never reset on a level change, so monsters could be permanently asleep from E1M2 onward (E1M1→E1M2: 36 of 41 stale, 1,176 false-blind (monster, player-sector) pairs). Fixed by resetting all `THING_MAX` entries in `things_spawn_from_map` plus invalidating after both raw projectile-spawn writes; the same sweep now reports **0 stale / 0 false-blind on all 9 transitions**. Gated by the suite's only two-map assert, mutation-proven. | Resolved — kept here one release as the record of a bug that every gate was blind to by construction (`--ppm`, `--ai-probe` and the whole suite each load exactly one map). |
 | 6 | **RESOLVED (root-caused) in v0.35.6 — it was cyrius ≤ 6.6.2's nested-`continue` patch-slot steal.** `doors_tick` records `if (sec < 0) { continue; }` before the nest, so the inline scan's `continue` jumped to `doors_tick`'s own latch; the isolated repro lacked that outer `continue`, the steal's precondition. See the toolchain audit. *Original entry:* **`doors_tick` control-flow anomaly — worked around, NOT diagnosed (v0.35.1).** RC-G1's thing scan written INLINE (nested `for` with `continue`/`break` inside two `if`s, inside the door loop) made the door stop descending entirely: per-branch probes hit the marker before the scan **961** times and the markers inside/after it **zero** times. Persisted after the units bug was fixed, with identical logic and units, while the extracted-helper form passes **380/380**. | Extracted to `door_thing_blocks()` — better code regardless, so the workaround is free. **Not filed upstream**: not minimised to a standalone reproducer, and the obvious small shape behaves correctly in isolation. Reproduce by pasting the helper body back inline. |
 | 4 | **RESOLVED upstream in cycc 6.5.5 — and MY DIAGNOSIS WAS WRONG, which is the part worth keeping.** I filed `CYRIUS_IR=3` miscompiling doom as a **LASE** defect, having bisected it with `CYRIUS_LASE_OFF=1`. The bisection was sound; the attribution was not. `ir_apply_lase` is the **only NOP-filler in the pipeline** and it applies `IR_ELIMINATED` marks from **three** passes (lase, DCE, dead-store), so `LASE_OFF` disables all three — it localises to the shared *apply* step and no further. The finer knobs separate them: upstream measured doom at `IR=3` **377/380**, `IR=3 CYRIUS_DCE_CAP=0` **380/380**. Root cause is **DCE**, via an `IR_RAW_EMIT` marker that only shields raw bytes until the next recorded node, letting a `switch` dispatch on a stale register. Fixed in 6.5.5 with a mutation-proven `ir3_switch_dce` gate. **Re-checked here 2026-08-01: on the current v0.35.3 tree `CYRIUS_IR=3` passes 423/423 on 6.5.4 *and* 6.5.5** — the v0.35.2/.3 changes shifted codegen enough that it no longer reproduces on our corpus, so upstream's gate is the evidence, not ours. **Lesson, recorded because it generalises**: a kill-switch named after one pass may gate a step shared by several — check what the knob actually disables before naming a pass in a filing. | *At v0.37.1 on 6.7.24*: `CYRIUS_IR=3` draws and plays identically and passes the full suite; still not used for a release (roadmap HOLD-C). *At v0.35.1:* Pin stays **6.5.4** for this cut; **6.5.5 is available and low-risk** (upstream reports default codegen byte-identical across a 5-program probe, cycc size exactly flat). Bump it as its own change, not folded into feature work. |
@@ -509,7 +532,7 @@ Stdlib pulled in by `cyrius.cyml [deps]`, plus what those leaves include. vani, 
 
 - `wad/DOOM1.WAD` (shareware, downloaded via `scripts/get-wad.sh`) — not in repo, gitignored.
 - Headless: `--ppm` mode (no /dev/fb0 needed).
-- Playthrough: `python3 scripts/playthrough/playthrough.py build/doom wad/DOOM1.WAD` — the real game loop under `--lockstep`, E1M1 → E1M8 finale in about 11 minutes; deterministic for a given binary and harness.
+- Playthrough: `python3 scripts/playthrough/playthrough.py build/doom wad/DOOM1.WAD` — the real game loop under `--lockstep`, E1M1 → E1M8 finale in 12 to 25 minutes, by the load on the machine; deterministic for a given binary and harness.
 - Interactive: a window on Wayland or aethersafha, else `/dev/fb0` or the GTK3 bridge (`scripts/x11view.py`).
 
 ---

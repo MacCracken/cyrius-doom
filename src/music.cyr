@@ -71,6 +71,12 @@ fn music_init(): i64 {
     mv_inc   = alloc(MUSIC_VOICES * 8);
     mv_vol   = alloc(MUSIC_VOICES * 8);
     mv_env   = alloc(MUSIC_VOICES * 8);
+    # Out of memory: no music. music_score is what the guard above and music_load ask for.
+    if (music_score == 0 || music_chan_vol == 0 || music_note_inc == 0 || mv_state == 0 || mv_chan == 0 ||
+        mv_note == 0 || mv_phase == 0 || mv_inc == 0 || mv_vol == 0 || mv_env == 0) {
+        music_score = 0;
+        return -1;
+    }
 
     # Build the per-note phase-increment table for the 1024-entry sine table at
     # SND_DMX_RATE: inc = f_fixed * 1024 / 11025, where f_fixed is the note
@@ -88,6 +94,7 @@ fn music_init(): i64 {
 
 # Silence every voice immediately (map change / stop).
 fn music_silence(): i64 {
+    if (mv_state == 0) { return 0; }      # no memory for music (music_init)
     for (var v = 0; v < MUSIC_VOICES; v += 1) { store64(mv_state + v * 8, MV_FREE); }
     return 0;
 }
@@ -96,8 +103,8 @@ fn music_silence(): i64 {
 # and clamps the score window to the lump; returns 0 on success, -1 on failure
 # (missing lump, too small, bad magic). On failure music stays stopped.
 fn music_load(mapname): i64 {
-    music_init();
     music_playing = 0;
+    if (music_init() != 0) { return -1; }
     music_silence();
 
     var nb[16];

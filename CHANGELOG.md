@@ -7,6 +7,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.4] - 2026-12-30 — the open bugs
+
+Every open bug on the roadmap is fixed, and the roadmap is in order again. Monsters no longer lose interest, so the game
+is harder than v0.37.3.
+
+### Fixed
+
+**Monsters**
+
+- **A monster that lost sight of the player went back to sleep after three seconds** (AI-1). It hunts until one of the two
+  is dead now. In E1M9's closet ambush, replayed for 60 seconds, 7 of the 10 came through the teleporter and the other 3
+  slept in the closet. Now 8 come through and the other 2 are on their way.
+- **Bullets of zombiemen and sergeants went through everything** (P-15). The first body in their way takes them, so a barrel
+  is cover, and they can set it off or hit each other.
+- **A monster that was dying still took shots** for up to 10 tics and shielded what stood behind it.
+- **A kill counts when it is made** (P-16) and not when the body has come to rest. A kill just before the exit was lost.
+
+**Weapons**
+
+- **The rocket flew where the player could walk** (RK-1, P-17). It went off at steps it was flying over, in gaps too low
+  for a player, within 16 units of a wall beside it, and at lines that only stop walking. It has its own rule now: 11
+  units around it, 8 high, at the height it was fired from. It also hits a monster that stands against a wall, which took
+  the blast alone before.
+- **The number keys are the original's** (P-13). **1** takes the chainsaw where there is one and the fist where not, **6** the
+  plasma gun, **7** the BFG. The chainsaw was on 6 and lit the plasma gun's number on the status bar.
+- **The BFG can be fired** (G-11): 40 cells, a ball, and 40 rays when it hits. It could be picked up and did nothing. It is in
+  the registered game only, so this is tested without its maps and has not been played.
+- **Picking up a weapon or ammo in the middle of a shot cut the wait for the next one short.** The new weapon comes up when the
+  shot is over. So does one that is chosen by key, and a short tap during a shot is no longer lost.
+
+**Doors and keys**
+
+- **One push of the use key is one use** (U-10). Holding it tried the door again on every tic. On a tty, which cannot
+  tell when a key is let go of, a second push within 0.7 seconds of the first is not seen.
+- **Using a door that is moving turns it round** (U-5): one that opens or waits comes down, one that closes goes up.
+- **A door does not close on somebody who stands half in it** (U-12). It asked for the middle of the body only.
+- **A dead player had one more tic** (W-6) in which they walked, fired and could take an exit. Who dies on the tic that takes
+  the exit starts the next map as after any death.
+
+**Screen and sound**
+
+- **The death screen, the level's tally and the finale come back when the window changes its size** (WF-7), and are shown at
+  all when the desktop was not ready for a new picture at the moment they were drawn.
+- **A 24-bit `/dev/fb0` was drawn with 4-byte pixels** (F-R5), one byte past the end of each row, and past the end of the
+  buffer when the picture fills the panel. 24 bits are drawn as 24 now. A panel with 8 or 15 bits is not used, as when there is none.
+- **With a sound card the PC speaker beeped as well** (AUDIO-6), where it can be opened. The click of an empty gun, which only
+  the speaker had, is a sound of its own now.
+- **In the sound menu left and right together turned the volume up at 0** (AUDIO-7) and nowhere else.
+
+**Robustness**
+
+- A point for which a damaged map has no sector was in sector 0 (G-13), which is a real one. It is in none now.
+- The map's tables, the music, the sound mixer and the keyboard no longer take it for granted that there is memory for them.
+- A log line about a WAD that is cut short had one byte too many.
+
+### Changed
+
+- **The roadmap is reorganized.** What adds to the game is a minor release from now on, and what repairs or checks is a patch, so
+  an unplanned patch no longer moves the plan. v0.38.0 to v0.46.0 lead to v1.0.0. Finished work is out, and a table leads from the
+  old numbers to the new ones.
+- **The playthrough's bot** knows the rocket's new rule and the new keys, and it plays against monsters that do not give up: hurt, it
+  waits behind a corner for the one that follows it, and after a few retreats it fights. It keeps out of teleporters it does not
+  mean to take. The run fails now when a dead player acts.
+- **Binary sizes**: plain 437,584 → **445,912 B**, release 304,512 → **312,832 B**, AGNOS release 279,408 → **287,728 B**.
+
+### Playthrough
+
+The scripted run reaches the finale from E1M1 at Hurt Me Plenty in 182,808 tics, 87 minutes of play, with 5 deaths. v0.37.3 took
+148,119 tics and 2 deaths: what hunts the player now arrives.
+
+| Map | Tics | Deaths | Health at exit | Kills | Items | Secrets |
+|---|---:|---:|---:|---:|---:|---:|
+| E1M1 | 2,603 | 0 | 101 | 6/6 | 5/37 | 0/3 |
+| E1M2 | 7,132 | 0 | 100 | 21/41 | 1/42 | 0/6 |
+| E1M3 | 11,761 | 0 | 100 | 47/74 | 13/94 | 1/7 |
+| E1M4 | 15,124 | 0 | 65 | 28/54 | 12/45 | 1/3 |
+| E1M5 | 40,495 | 1 | 82 | 91/91 | 7/26 | 6/9 |
+| E1M6 | 57,724 | 2 | 84 | 102/118 | 22/95 | 0/4 |
+| E1M7 | 44,267 | 2 | 100 | 78/84 | 26/82 | 0/4 |
+| E1M8 | 3,702 | 0 | 16 | 14/27 | 1/1 | 1/1 |
+
+### Tests
+
+162 more assertions without a WAD: 760 in eight files. `doom.tcyr` has 896 with a WAD (745). They build small maps in memory, so
+what stops a rocket, a bullet or a door is tested in CI. **46 of 46** single reversals of these fixes are noticed.
+
+From the start positions 61 screenshots and 603 monster trace lines are byte for byte those of v0.37.3, plain and release, and a
+tic and a frame take as many instructions as before. Eight fuzzers clean. On AGNOS 1.59.1 in QEMU the whole screen shows E1M1 as
+Linux draws it, 64,000 of 64,000 blocks. Not tried: a 24-bit panel, a PC speaker beside a sound card, AGNOS on hardware, the still
+screens on a real desktop (they are tested over a setu connection), and nobody has played it by hand.
+
 ## [0.37.3] - 2026-12-30 — the program for AGNOS
 
 The game has not changed. The plan for v0.37.3 to v0.37.9 moved up one again.

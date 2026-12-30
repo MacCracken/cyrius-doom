@@ -29,6 +29,8 @@ A = 1024          # angle units per turn (engine: tables.cyr, 1024-entry sine)
 TURN_RUN = 8      # angle units per tick with run held (player.cyr PLAYER_TURN_SPEED_RUN)
 USE_RANGE = 64    # doors.cyr doors_use ray length
 AWAKE = (2, 3, 4, 5)   # STATE_SEE / CHASE / ATTACK / PAIN
+BACKED = 6             # retreats from the same monster, nothing lost, before the bot has it out
+LURK_TICS = 210        # how long it waits behind a corner for the one that hunts it
 CAT_MONSTER, CAT_ITEM, CAT_WEAPON, CAT_KEY, CAT_PROJECTILE = 1, 2, 3, 4, 6
 
 
@@ -105,6 +107,15 @@ def use_ray_hit(m, floor, ceil, px, py, ang):
     if best >= 0 and block_t < best_t:
         return -1
     return best
+
+
+def line_in_box(ax, ay, bx, by, x, y, r):
+    """The engine's map_line_in_box: does the line pass through the square of
+    half-width r around (x, y)?"""
+    if max(ax, bx) <= x - r or min(ax, bx) >= x + r or max(ay, by) <= y - r or min(ay, by) >= y + r:
+        return False
+    dx, dy = bx - ax, by - ay
+    return abs((x - ax) * dy - (y - ay) * dx) < r * (abs(dx) + abs(dy))
 
 
 def stand_points(m, li, px, py):
@@ -197,6 +208,9 @@ class Bot:
         self.lift_fail = {}      # (lift, line) -> tick until which that call is not tried
         self.lift_pending = None # (lift, line, tick, floor) awaiting proof the call worked
         self.tgt = None          # (idx, since_tick, health_then)
+        self.backed = {}         # monster idx -> retreats from it on this map
+        self.lurk_from = -999    # last tick of a retreat: see lurk
+        self.seen_at = None      # where the target was when it was last in sight
         self.ignore = {}         # monster idx -> tick until which it is ignored
         self.proj_prev = {}      # projectile idx -> (x, y)
         self.skip_items = {}     # pickup idx -> level_time it may be tried again
@@ -470,6 +484,13 @@ class Bot:
         self.dbg = 'eng=%d kite=%d mv=%s aim=%s' % (
             bool(engaged), bool(kite), move_to and (int(move_to[0]), int(move_to[1])),
             aim and '%s@%d%s' % (aim[4].type, aim[5], '/fire' if aim[1] else ''))
+        if aim is None and not in_dmg:
+            lurk = self.lurk(st)
+            if lurk is not None:
+                move_to, face = None, lurk[0]
+                self.standing = True
+                if lurk[1]:
+                    keys.append(lurk[1])
         if move_to is not None and (not engaged or kite):
             mk, tface = self.steer(st, move_to, aiming=aim is not None)
             keys += mk
@@ -517,6 +538,7 @@ class Bot:
         """-> 'done' or (move_to_point|None, face_angle|None, extra_keys)."""
         op = step[0]
         m = self.m
+        self.nav.tele_open = op == 'cross' and m.lines[int(step[1])]['special'] in (39, 97)
         if op == 'goto':
             gx, gy = float(step[1]), float(step[2])
             tol = float(step[3]) if len(step) > 3 else 20.0
@@ -1138,26 +1160,31 @@ class Bot:
         return t is None or self.rocket_clear(st, ang_to(t.x - st.x, t.y - st.y), d)
 
     def rocket_clear(self, st, ang, d):
-        """The engine detonates the player's rocket wherever the PLAYER could not
-        stand: within 16 of a wall, past a step up of more than 24 from the
-        player's floor, under a low ceiling (things.cyr thing_missile_tick calls
-        player_check_position, from the player's own position; audit RK-1).
-        Vanilla flies it on its own radius and height. Only the first 240 units
-        can splash the player, so fire only if that stretch is clear."""
-        nv = self.nav
+        """Would a rocket fired now reach the target, or 240 units, in one piece? Only
+        that stretch can splash the player. The engine's rule (things.cyr
+        missile_fits): it flies 32 above the player's floor, 8 high, and goes off
+        where the square of 11 units around it meets a line whose opening it does
+        not fit through."""
         a = ang * 2 * math.pi / A
         ca, sa = math.cos(a), math.sin(a)
-        k0 = nv.cell_of(st.x, st.y)
-        cf = self.d.floor[st.sector] if st.sector >= 0 else None
-        if k0 < 0:
-            return False
-        s_ = 32.0                       # MISSILE_SPAWN_OFFSET
+        z = st.z + 32.0
         lim = min(d - 24.0, 240.0)      # where the target stands it may go off
-        while s_ <= lim:
-            q = nv.cell_of(st.x + ca * s_, st.y + sa * s_)
-            if q < 0 or q in nv.blocked or not nv.ok_live(q, k0, self.d.floor, self.d.ceil, cfloor=cf):
-                return False
-            s_ += 8.0
+        x2, y2 = st.x + ca * lim, st.y + sa * lim
+        lo_x, hi_x = min(st.x, x2) - 11.0, max(st.x, x2) + 11.0
+        lo_y, hi_y = min(st.y, y2) - 11.0, max(st.y, y2) + 11.0
+        for ln in self.m.lines:
+            f, k = ln['front'], ln['back']
+            if f >= 0 and k >= 0 and ln['flags'] & 4 and \
+                    max(self.d.floor[f], self.d.floor[k]) <= z and min(self.d.ceil[f], self.d.ceil[k]) >= z + 8:
+                continue
+            ax, ay, bx, by = self.m.line_xy(ln['i'])
+            if max(ax, bx) <= lo_x or min(ax, bx) >= hi_x or max(ay, by) <= lo_y or min(ay, by) >= hi_y:
+                continue
+            s_ = 8.0
+            while s_ <= lim:
+                if line_in_box(ax, ay, bx, by, st.x + ca * s_, st.y + sa * s_, 11.0):
+                    return False
+                s_ += 8.0
         return True
 
     def want_pickup(self, st, need_health=False):
@@ -1350,6 +1377,8 @@ class Bot:
             self.say('give up on #%d (no damage in 10 s)' % t.idx)
             self.tgt = None
             return None
+        if t.los == 1:
+            self.seen_at = (t.x, t.y)
         want = ang_to(t.x - st.x, t.y - st.y)
         err = abs(adiff(want, st.angle))
         tol = max(2, int(math.atan2(18.0, max(d, 1.0)) * (A / 2) / math.pi))
@@ -1393,6 +1422,20 @@ class Bot:
         engaged = awake and d < 1100
         return (want, fire, wkey, engaged, t, d)
 
+    def lurk(self, st):
+        """Just back behind a corner and badly hurt: stay there for a while and look
+        where the hunter was last seen. It is on its way (since v0.37.4 a monster
+        does not lose interest, AI-1), and it comes alone and close, where the
+        shotgun is worth most. -> (face_angle, weapon_key|None) or None."""
+        if st.health >= 60 or st.level_time - self.lurk_from > LURK_TICS:
+            return None
+        near = [t for t in st.things if t.cat == CAT_MONSTER and t.state in AWAKE and
+                math.hypot(t.x - st.x, t.y - st.y) < 600]
+        if not near or self.seen_at is None:
+            return None
+        t = min(near, key=lambda t: math.hypot(t.x - st.x, t.y - st.y))
+        return (ang_to(self.seen_at[0] - st.x, self.seen_at[1] - st.y), self.pick_weapon(st, t, 150.0))
+
     def retreat_keys(self, st):
         """Hurt in a fight (under 45 health, or 30 lost in the last 2 s): back
         off toward where the bot stood a few seconds ago (cleared ground) while
@@ -1403,6 +1446,16 @@ class Bot:
         many = sum(1 for t in st.things if t.cat == CAT_MONSTER and t.state in AWAKE and t.los == 1 and
                    math.hypot(t.x - st.x, t.y - st.y) < 600)
         if st.health >= 45 and lost < 30 and many < 3:
+            return None
+        # Back from the same one time and again and nothing lost: it will not come round
+        # the corner, and since v0.37.4 it does not go to sleep there either (AI-1). The
+        # bot went to and fro before an imp with 4 health for 1,000 tics. Have it out.
+        tid = self.tgt[0] if self.tgt else None
+        if many < 3 and lost < 30 and self.backed.get(tid, 0) >= BACKED:
+            return None
+        # It came round the corner the bot was watching: this is what it waited for.
+        if many < 3 and lost < 30 and st.level_time - self.lurk_from <= LURK_TICS and self.seen_at is not None \
+                and not self.retreating and math.hypot(self.seen_at[0] - st.x, self.seen_at[1] - st.y) < 300:
             return None
         # keep one retreat point until it is reached or 2 s pass: re-picking from
         # the trace every tick (which the retreat itself extends) made it jitter
@@ -1453,6 +1506,8 @@ class Bot:
         if not getattr(self, 'retreating', False):
             self.say('retreat toward (%d, %d) (hp %d, lost %d)' % (pt[0], pt[1], st.health, lost))
             self.retreating = True
+            self.backed[tid] = self.backed.get(tid, 0) + 1
+        self.lurk_from = st.level_time
         return move_keys(rel) + ['run']
 
     def dodge(self, st):
@@ -1528,7 +1583,7 @@ class Bot:
         else:
             choice = 1
         if choice != st.weapon:
-            return str(choice)
+            return '1' if choice == 6 else str(choice)      # the chainsaw is on 1 (weapon_for_key)
         return None
 
     # ---------------------------------------------------------------- output

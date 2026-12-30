@@ -333,6 +333,7 @@ fn level_intermission(): i64 {
         # stale-content echo and the exit-switch beep can hang (audit F-U7).
         audio_tick();
         sound_tick();
+        framebuf_refresh();
         if (dismiss_gate_tick() == 1) { waiting = 0; }
         if (input_quit == 1) { waiting = 0; }
         tick_wait();

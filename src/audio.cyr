@@ -182,6 +182,13 @@ fn audio_init(): i64 {
     audio_chan_pos  = alloc(MIX_CHANNELS * 8);
     audio_chan_lvol = alloc(MIX_CHANNELS * 8);
     audio_chan_rvol = alloc(MIX_CHANNELS * 8);
+    # Out of memory: silent, as without a device. audio_load asks for snd_cache_lumps.
+    if (snd_cache_lumps == 0 || snd_cache_data == 0 || snd_cache_sizes == 0 || snd_cache_rates == 0 ||
+        audio_mix_buf == 0 || audio_chan_data == 0 || audio_chan_len == 0 || audio_chan_pos == 0 ||
+        audio_chan_lvol == 0 || audio_chan_rvol == 0) {
+        snd_cache_lumps = 0;
+        return 0;
+    }
     for (var c = 0; c < MIX_CHANNELS; c += 1) {
         store64(audio_chan_data + c * 8, 0);
         store64(audio_chan_len + c * 8, 0);
@@ -442,19 +449,16 @@ fn audio_play_at(lump_name, sx, sy): i64 {
 
     # Stereo separation from the source angle relative to the listener's facing.
     # sep: 0 = hard left, 128 = center, 256 = hard right. Swing 96 (< 128) keeps
-    # even side sounds partly present on the far channel.
+    # even side sounds partly present on the far channel: sep stays in 32..224, and the
+    # volumes below over 0 without a clamp.
     var s = fixed_sin(fixed_atan2(dy, dx) - player_angle);   # [-65536, 65536]
     var sep = 128 - ((s * 96) >>> (16));
-    if (sep < 0) { sep = 0; }
-    if (sep > 256) { sep = 256; }
 
     # Equal-power-ish pan law (matches the original): each channel attenuates by
     # the square of its distance from that side.
     var lvol = vol - ((vol * sep * sep) >>> (16));
     var rsep = 256 - sep;
     var rvol = vol - ((vol * rsep * rsep) >>> (16));
-    if (lvol < 0) { lvol = 0; }
-    if (rvol < 0) { rvol = 0; }
 
     audio_play_vol(idx, lvol, rvol);
     return 0;

@@ -31,8 +31,10 @@ var game_skill = 3;
 fn input_poll(): i64 { return 0; }
 fn input_forward(): i64 { return 0; }
 fn input_backward(): i64 { return 0; }
-fn input_turn_left(): i64 { return 0; }
-fn input_turn_right(): i64 { return 0; }
+var key_left = 0;
+var key_right = 0;
+fn input_turn_left(): i64 { return key_left; }
+fn input_turn_right(): i64 { return key_right; }
 fn input_strafe_left(): i64 { return 0; }
 fn input_strafe_right(): i64 { return 0; }
 fn input_use(): i64 { return 0; }
@@ -89,6 +91,26 @@ fn main() {
     tick(0);
     menu_screen = MENU_MAIN;
     assert_eq(tick(1), 1, "a fresh press quits from the main menu");
+
+    test_group("a volume slider with left and right both down stands still");
+    # At 0 there was nothing left to take away, so right won there and nowhere else.
+    tick(0);
+    menu_screen = MENU_SOUND;
+    menu_cursor = 0;
+    sfx_volume = 0;
+    key_left = 1;
+    key_right = 1;
+    var moved = 0;
+    for (var i = 0; i < 12; i += 1) { tick(0); moved += sfx_volume; }
+    assert_eq(moved, 0, "the sounds, at 0");
+    menu_cursor = 1;
+    music_volume = 0;
+    for (var i = 0; i < 12; i += 1) { tick(0); moved += music_volume; }
+    assert_eq(moved, 0, "the music, at 0");
+    key_left = 0;
+    for (var i = 0; i < 4; i += 1) { tick(0); }
+    assert(music_volume > 0, "right alone turns it up");
+    key_right = 0;
 
     test_group("a window that was closed is no ESC");
     tick(0);

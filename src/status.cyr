@@ -307,7 +307,10 @@ fn status_render(): i64 {
         var ax = 111 + ((w - 2) % 3) * 12;
         var row = (w - 2) / 3;
         var ay = STBAR_Y + 4 + row * 10;
-        var has = (player_weapons >> w) & 1;
+        # The number is the KEY, so 6 is the plasma gun and 7 the BFG. The chainsaw and
+        # the fist are on 1, which has no place here.
+        var has = 0;
+        if ((player_weapons & (1 << weapon_for_key(w))) != 0) { has = 1; }
         if (has == 1) {
             st_draw_small_num(w, ax, ay);
         } else {

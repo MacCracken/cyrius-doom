@@ -158,6 +158,7 @@ enum RangedConst {
     # v0.35.6 (P-1): a DYING barrel draws the BEXP explosion sprite. Sprite-only
     # synthetic type — the thing keeps TTYPE_BARREL; sprite_render_all swaps it.
     TTYPE_BARREL_EXPLOSION = 9996;
+    TTYPE_BFG_BALL = 9994;        # v0.37.4 (G-11); 9995 is the teleport fog
     # Vanilla barrel death: BEXP A B C D E for 5 5 5 10 10 tics, the blast at the
     # start of D (15 tics after death, so chains ripple outward instead of all
     # detonating on one tick), then the barrel is REMOVED.
@@ -1128,28 +1129,20 @@ fn thing_ai_tick(idx): i64 {
     var cat = thing_category(idx);
     var state = thing_state(idx);
 
-    # Non-monster things: only a detonated decoration (barrel) needs ticking —
-    # advance its death frames to an inert corpse. Done BEFORE the shootable
-    # gate below so a barrel that already dropped TF_SHOOTABLE at detonation
-    # still progresses to STATE_DEAD instead of freezing forever on a die frame
-    # as a permanent bullet-shield (audit F-G5). Everything else non-monster
-    # (live items, static decor) is inert here.
+    # Of what is no monster only a barrel that goes off and a teleport fog run down, and
+    # both are removed at the end. Nothing else can be in STATE_DIE: thing_damage puts only
+    # shootable things there, which are monsters and barrels. Done BEFORE the shootable
+    # gate below, as such a barrel is shootable no more (audit F-G5).
     if (cat != CAT_MONSTER) {
         if (state == STATE_DIE) {
-            if (thing_type(idx) == TTYPE_BARREL) { barrel_tick(idx); return 0; }
-            if (thing_type(idx) == TTYPE_TFOG) { tfog_tick(idx); return 0; }
-            var dt = thing_tics(idx);
-            if (dt > 0) {
-                thing_set_tics(idx, dt - 1);
-            } else {
-                thing_set_state(idx, STATE_DEAD);
-                thing_set_flags(idx, TF_ACTIVE | TF_CORPSE);
-            }
+            if (thing_type(idx) == TTYPE_BARREL) { barrel_tick(idx); }
+            if (thing_type(idx) == TTYPE_TFOG) { tfog_tick(idx); }
         }
         return 0;
     }
 
-    if ((flags & TF_SHOOTABLE) == 0) { return 0; }
+    # A corpse rests. One that is falling still has its tics to run (STATE_DIE below).
+    if ((flags & TF_SHOOTABLE) == 0 && state != STATE_DIE) { return 0; }
 
     var tx = thing_x(idx);
     var ty = thing_y(idx);
@@ -1218,8 +1211,7 @@ fn thing_ai_tick(idx): i64 {
     }
 
     if (state == STATE_CHASE) {
-        # Resolve line-of-sight ONCE — it gates both the attack transition and
-        # the give-up timer, and used to be recomputed up to 3x/tick here.
+        # Resolve line-of-sight ONCE — it gates both attacks.
         var sight = thing_check_sight(tx, ty, player_x, player_y);
 
         # Move toward player, collision-checked (audit F-G4). Monsters used to
@@ -1241,11 +1233,9 @@ fn thing_ai_tick(idx): i64 {
         if (moved == 0) { moved = chase_new_dir(idx, player_x, player_y); }
         if (moved == 0) { ai_stat_move_blocked += 1; }
 
-        # In range + visible: arm the attack wind-up. This MUST be exclusive
-        # with the give-up-timer reset below (via if/else): when this branch
-        # runs it sets tics=15, and a sibling `else { tics = 0 }` on the same
-        # tick would wipe the wind-up, making the next STATE_ATTACK land
-        # damage instantly (the ~245 DPS instant-death bug, audit F-G1).
+        # In range + visible: arm the attack wind-up. ⚠ Nothing after this may write
+        # tics on the same tick: that wiped the wind-up once, and the next
+        # STATE_ATTACK landed its damage at once (~245 DPS, audit F-G1).
         if (dist < MONSTER_ATTACK_RANGE && sight == 1) {
             thing_set_state(idx, STATE_ATTACK);
             thing_set_tics(idx, 15);
@@ -1259,7 +1249,6 @@ fn thing_ai_tick(idx): i64 {
             # full cooldown. Without any of this, monsters could only melee:
             # anything that couldn't path to the player (ledge imps, enemies
             # across a pit) stood inert forever ("not reactionary").
-            var armed = 0;
             if (sight == 1 && dist < MISSILE_RANGE) {
                 if (thing_is_ranged(thing_type(idx)) == 1) {
                     var cool = thing_aux(idx);
@@ -1272,26 +1261,16 @@ fn thing_ai_tick(idx): i64 {
                         if (p_random() >= mchance) {
                             thing_set_state(idx, STATE_ATTACK);
                             thing_set_tics(idx, 15);
-                            armed = 1;
                         } else {
                             thing_set_aux(idx, RANGED_RETRY_TICS);
                         }
                     }
                 }
             }
-            if (armed == 0) {
-                # Lost sight? Give up after a grace window.
-                # Visible-but-not-in-range resets the timer.
-                if (sight == 0) {
-                    var tics = thing_tics(idx);
-                    thing_set_tics(idx, tics + 1);
-                    if (tics > 100) {
-                        thing_set_state(idx, STATE_SPAWN);
-                    }
-                } else {
-                    thing_set_tics(idx, 0);
-                }
-            }
+            # v0.37.4 (AI-1): out of sight is not given up. A chaser went back to
+            # sleep after 100 tics without a view of the player, where vanilla's hunts
+            # until one of the two is dead: E1M9's closet monsters dozed off before
+            # they reached their teleporter.
         }
     }
 
@@ -1352,7 +1331,6 @@ fn thing_ai_tick(idx): i64 {
             # death animation ended (review #5). TF_CORPSE alone (no SHOOTABLE
             # /SOLID) keeps it un-shootable and non-blocking but visible.
             thing_set_flags(idx, TF_ACTIVE | TF_CORPSE);
-            level_add_kill();
             # v0.35.8 (BOSS-1): E1M8 opens its exit when the last baron is down.
             boss_death_check(idx);
         }
@@ -1378,12 +1356,17 @@ fn thing_counts_item(ttype): i64 {
     return 0;
 }
 
-# Select weapon `w` now — the same two steps as the number-key path.
+# Take weapon `w` in hand: now, or once the shot in progress is over. render_set_weapon
+# starts the new weapon at frame 0, which is what the fire gate in player_tick waits for,
+# so a change in the middle of a shot cut the wait short: a tap on a number key between two
+# rockets (audit G-1), and until v0.37.4 a weapon or ammo picked up between them. The last
+# choice counts, and the weapon already in hand takes an earlier one back.
 fn player_select_weapon(w): i64 {
-    if (player_weapon != w) {
-        player_weapon = w;
-        render_set_weapon(w);
-    }
+    player_weapon_next = 0;
+    if (player_weapon == w) { return 0; }
+    if (weapon_fire_frame != 0) { player_weapon_next = w; return 0; }
+    player_weapon = w;
+    render_set_weapon(w);
     return 0;
 }
 
@@ -1589,6 +1572,12 @@ fn thing_damage(idx, damage): i64 {
         if (hp < 0 - thing_default_health(ttype)) { die_tics = 6; }
         thing_set_state(idx, STATE_DIE);
         thing_set_tics(idx, die_tics);
+        # v0.37.4: what is dying takes no more shots. It kept TF_SHOOTABLE until it had come
+        # to rest and so was a shield for what stood behind it, for 10 tics.
+        if ((thing_flags(idx) & TF_SHOOTABLE) != 0) { thing_set_flags(idx, thing_flags(idx) - TF_SHOOTABLE); }
+        # v0.37.4 (P-16): counted as it falls, not when it has come to rest. A kill in the
+        # last tics before the exit was lost, and with it the 100%.
+        if (thing_category(idx) == CAT_MONSTER) { level_add_kill(); }
         sound_monster_die();
         audio_play_at("DSPODTH1", thing_x(idx), thing_y(idx));
         return 0;
@@ -1698,7 +1687,7 @@ fn thing_spawn_tfog(x, y, z): i64 {
     var idx = thing_slot_acquire(TTYPE_TFOG);
     if (idx < 0) { return -1; }
     return thing_fill(idx, x, y, z, 0, TTYPE_TFOG, STATE_DIE, CAT_DECOR,
-                      0, 0, 20 << 16, 56 << 16, TFOG_TICS, TF_ACTIVE, 0);
+      0, 0, 20 << 16, 56 << 16, TFOG_TICS, TF_ACTIVE, 0);
 }
 
 # One tic of a teleport fog: A..J, TFOG_FRAME_TICS each, then gone.
@@ -1774,10 +1763,14 @@ fn thing_explode(src_idx, radius, maxdmg): i64 {
 # no splash (review #9). It now spawns a CAT_PROJECTILE thing that flies along
 # its angle each tick and detonates (thing_explode) on hitting a wall, a
 # shootable thing, or its lifetime cap. The in-flight MISL sprite is rendered
-# by the normal sprite path; the detonation is instant (BEXP explosion frames
-# are a cosmetic follow-up). Wall hits reuse player_check_position, so a
-# missile is blocked by the same lines the player is — a pragmatic
-# approximation in this 2.5D engine (it can clip on tall steps).
+# by the normal sprite path; the detonation is instant (MISL B-D explosion frames
+# are a cosmetic follow-up).
+#
+# v0.37.4 (RK-1 / P-17): it flies on its own radius and height, at its own z
+# (missile_fits). It used to go where the PLAYER could walk from where they stood
+# (player_check_position), so it went off at a step of more than 24 units that it flew
+# over, at a gap too low for a player, within 16 units of a wall it was passing, and at
+# the lines that block walking and nothing else.
 
 enum MissileConst {
     TTYPE_ROCKET_MISSILE = 9999;     # synthetic type (not a DoomEd number)
@@ -1792,32 +1785,91 @@ enum MissileConst {
     MISSILE_LIFETIME = 100;          # tics before auto-detonation (safety)
     ROCKET_SPLASH_RADIUS = 8388608;  # 128 units, << 16
     ROCKET_SPLASH_DMG = 128;
+    MISSILE_RADIUS = 720896;         # 11 units, << 16
+    MISSILE_HEIGHT = 524288;         # 8 units, << 16
+    BFG_BALL_SPEED = 1638400;        # 25 map units/tic, << 16
+    BFG_BALL_RADIUS = 851968;        # 13 units, << 16
+    BFG_TRACERS = 40;                # rays over the quarter turn in front of the shot
+    BFG_TRACER_RANGE = 67108864;     # 1024 units, << 16
 }
 
-# Spawn a rocket from (px,py) heading `ang`. Reuses a spent projectile slot
+# Can a missile of radius r and height h, flying at height z, be at (x, y)? A one-sided line
+# stops it, and so does an opening whose sill is above it or whose top is below its own top:
+# a shut door, a ledge, a low lintel. Lines that only keep walkers out do not
+# (ML_BLOCKING, ML_BLOCKMONSTERS), nor does a drop. All in 16.16.
+fn missile_fits(x, y, z, r, h): i64 {
+    for (var i = 0; i < map_num_linedefs; i += 1) {
+        if (map_line_in_box(i, x, y, r) == 1) {
+            if ((map_linedef_flags(i) & ML_TWOSIDED) == 0) { return 0; }
+            var rs = map_linedef_side_right(i);
+            var ls = map_linedef_side_left(i);
+            if (rs < 0 || ls < 0) { return 0; }
+            var fs = map_sidedef_sector(rs);
+            var bs = map_sidedef_sector(ls);
+            if ((fixed_max(map_sector_floorh(fs), map_sector_floorh(bs)) << 16) > z) { return 0; }
+            if ((fixed_min(map_sector_ceilh(fs), map_sector_ceilh(bs)) << 16) < z + h) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# Spawn a player's missile from (px,py) heading `ang`. Reuses a spent projectile slot
 # when one is free, else appends (bounded by THING_MAX). Returns the slot.
-fn thing_spawn_missile(px, py, ang): i64 {
+fn thing_spawn_player_missile(px, py, ang, ttype, speed, radius): i64 {
     var idx = thing_slot_acquire(-1);
     if (idx < 0) { return -1; }
 
     var ca = fixed_cos(ang);
     var sa = fixed_sin(ang);
+    var z = player_z + MISSILE_LAUNCH_Z;
     # Spawn-point collision check (RC-G5): materializing 32 units ahead
     # UNCHECKED let a point-blank shot teleport the rocket through a thin
-    # wall into the far room. If the muzzle point is blocked, spawn at the
+    # wall into the far room. If the way to the muzzle is blocked, spawn at the
     # shooter instead — the first tick's wall check then detonates it in
     # front of the wall (splashing the shooter, as vanilla does point-blank).
-    var spx = px + fixed_mul(ca, MISSILE_SPAWN_OFFSET);
-    var spy = py + fixed_mul(sa, MISSILE_SPAWN_OFFSET);
-    if (player_check_position(spx, spy) == 0) {
-        spx = px;
-        spy = py;
+    # Asked at 8, 20 and 32 units, which leaves no gap: one test at the muzzle does not
+    # reach back over a wall that stands between it and the player. Blocked at 8, it goes off
+    # at once, since the first tick would jump over a wall that near: a ledge that was just
+    # walked off is often a few units away.
+    var ox = fixed_mul(ca, MISSILE_SPAWN_OFFSET);
+    var oy = fixed_mul(sa, MISSILE_SPAWN_OFFSET);
+    var fuse = MISSILE_LIFETIME;
+    var clear = missile_fits(px + (ox >>> 2), py + (oy >>> 2), z, radius, MISSILE_HEIGHT);
+    if (clear == 0) { fuse = 0; }
+    if (clear == 1) {
+        clear = missile_fits(px + (ox >>> 1) + (ox >>> 3), py + (oy >>> 1) + (oy >>> 3), z, radius, MISSILE_HEIGHT);
     }
-    return thing_fill(idx, spx, spy, player_z + MISSILE_LAUNCH_Z, ang,   # v0.35.4: real launch z
-                      TTYPE_ROCKET_MISSILE, STATE_SPAWN, CAT_PROJECTILE,
-                      fixed_mul(ca, MISSILE_SPEED), fixed_mul(sa, MISSILE_SPEED),
-                      11 << 16, 8 << 16, MISSILE_LIFETIME,               # radius, height, fuse
-                      TF_ACTIVE | TF_MISSILE, 0 - 1);                    # owner: the player
+    if (clear == 1) { clear = missile_fits(px + ox, py + oy, z, radius, MISSILE_HEIGHT); }
+    if (clear == 0) {
+        ox = 0;
+        oy = 0;
+    }
+    return thing_fill(idx, px + ox, py + oy, z, ang,        # v0.35.4: real launch z
+      ttype, STATE_SPAWN, CAT_PROJECTILE,
+      fixed_mul(ca, speed), fixed_mul(sa, speed),
+      radius, MISSILE_HEIGHT, fuse,
+      TF_ACTIVE | TF_MISSILE, 0 - 1);                      # owner: the player
+}
+
+fn thing_spawn_missile(px, py, ang): i64 {
+    return thing_spawn_player_missile(px, py, ang, TTYPE_ROCKET_MISSILE, MISSILE_SPEED, MISSILE_RADIUS);
+}
+
+# v0.37.4 (G-11) — the BFG's ball. The gun could be picked up and not fired. ⚠ It is in the
+# registered game only: tested without its maps, never played.
+fn thing_spawn_bfg_ball(px, py, ang): i64 {
+    return thing_spawn_player_missile(px, py, ang, TTYPE_BFG_BALL, BFG_BALL_SPEED, BFG_BALL_RADIUS);
+}
+
+# The ball is spent: 40 rays leave the PLAYER, from where they are now, over the quarter turn
+# around the direction it flew in. Each hits the first body in its way for 15 rolls of 1..8.
+fn bfg_spray(ang): i64 {
+    for (var i = 0; i < BFG_TRACERS; i += 1) {
+        var dmg = 0;
+        for (var k = 0; k < 15; k += 1) { dmg += 1 + p_random_range(8); }
+        player_fire_ray(angle_add(ang, i * ANG90 / BFG_TRACERS - ANG90 / 2), BFG_TRACER_RANGE, dmg);
+    }
+    return 0;
 }
 
 # ================================================================
@@ -1840,6 +1892,41 @@ fn thing_is_ranged(ttype): i64 {
     return 0;
 }
 
+# v0.37.4 (P-15) — the first shootable body in the way of a bullet from thing `src` to the
+# player, or -1. Bullets went through everything on their way: a barrel was no cover from
+# a zombieman and could not be set off by one. The line rises or falls from gun to chest, so
+# what stands well below or above it is not in the way.
+fn thing_bullet_body(src): i64 {
+    var sx = thing_x(src);
+    var sy = thing_y(src);
+    var dx = (player_x - sx) >>> 8;
+    var dy = (player_y - sy) >>> 8;
+    var len2 = dx * dx + dy * dy;
+    if (len2 == 0) { return 0 - 1; }
+    var gun = thing_z(src) + MISSILE_LAUNCH_Z;
+    var rise = player_z + MISSILE_LAUNCH_Z - gun;
+    var best = 0 - 1;
+    var best_t = FIXED_ONE;                       # the player, at the end of the line
+    for (var i = 0; i < thing_count; i += 1) {
+        var f = thing_flags(i);
+        if (i != src && (f & TF_ACTIVE) != 0 && (f & TF_SHOOTABLE) != 0) {
+            var bx = (thing_x(i) - sx) >>> 8;
+            var by = (thing_y(i) - sy) >>> 8;
+            var t = ((bx * dx + by * dy) << 16) / len2;           # how far along the line
+            if (t > 0 && t < best_t) {
+                # How far beside it: |cross| / length, squared, in units / 256.
+                var cross = bx * dy - by * dx;
+                var r = thing_radius(i) >>> 8;
+                if ((cross / 256) * (cross / 256) <= r * r * (len2 / 65536)) {
+                    var z = gun + fixed_mul(rise, t) - thing_z(i);
+                    if (z >= 0 && z <= thing_height(i)) { best = i; best_t = t; }
+                }
+            }
+        }
+    }
+    return best;
+}
+
 # Monster hitscan at the player (zombieman: 1 bullet, sergeant: 3 pellets).
 # Vanilla aims with a random angle jitter, so the hit odds fall off with
 # range; modelled directly as a distance-scaled hit roll per pellet.
@@ -1854,7 +1941,11 @@ fn thing_hitscan_player(idx): i64 {
     for (var p = 0; p < pellets; p += 1) {
         if (p_random() < threshold) {
             # Vanilla trooper/sergeant bullet: (P_Random()%5 + 1) * 3.
-            player_take_damage((p_random() % 5 + 1) * 3);
+            var dmg = (p_random() % 5 + 1) * 3;
+            # Asked for each pellet: the one before may have cleared the way.
+            var body = thing_bullet_body(idx);
+            if (body >= 0) { thing_damage(body, dmg); }
+            else { player_take_damage(dmg); }
         }
     }
     return 0;
@@ -1876,12 +1967,12 @@ fn thing_spawn_fireball(owner): i64 {
     if (thing_type(owner) == TTYPE_CACODEMON) { btype = TTYPE_CACO_FIREBALL; }
 
     thing_fill(idx, tx + fixed_mul(ca, MISSILE_SPAWN_OFFSET),
-               ty + fixed_mul(sa, MISSILE_SPAWN_OFFSET),
-               thing_z(owner) + MISSILE_LAUNCH_Z, ang,            # v0.35.4: the owner's z
-               btype, STATE_SPAWN, CAT_PROJECTILE,
-               fixed_mul(ca, FIREBALL_SPEED), fixed_mul(sa, FIREBALL_SPEED),
-               6 << 16, 8 << 16, MISSILE_LIFETIME * 2,            # slower ball, longer fuse
-               TF_ACTIVE | TF_MISSILE, owner);
+      ty + fixed_mul(sa, MISSILE_SPAWN_OFFSET),
+      thing_z(owner) + MISSILE_LAUNCH_Z, ang,            # v0.35.4: the owner's z
+      btype, STATE_SPAWN, CAT_PROJECTILE,
+      fixed_mul(ca, FIREBALL_SPEED), fixed_mul(sa, FIREBALL_SPEED),
+      6 << 16, 8 << 16, MISSILE_LIFETIME * 2,            # slower ball, longer fuse
+      TF_ACTIVE | TF_MISSILE, owner);
     audio_play_at("DSFIRSHT", tx, ty);
     return idx;
 }
@@ -1898,9 +1989,15 @@ fn thing_ranged_release(idx): i64 {
     return 0;
 }
 
-# Detonate a missile: splash damage, then free the slot for reuse.
+# Detonate a player's missile, then free the slot for reuse: a rocket's splash, or the
+# BFG's rays, whose ball has no splash of its own.
 fn thing_missile_explode(idx): i64 {
-    thing_explode(idx, ROCKET_SPLASH_RADIUS, ROCKET_SPLASH_DMG);
+    if (thing_type(idx) == TTYPE_BFG_BALL) {
+        audio_play_at("DSRXPLOD", thing_x(idx), thing_y(idx));
+        bfg_spray(thing_angle(idx));
+    } else {
+        thing_explode(idx, ROCKET_SPLASH_RADIUS, ROCKET_SPLASH_DMG);
+    }
     thing_remove(idx);
     return 0;
 }
@@ -1926,8 +2023,10 @@ fn thing_missile_tick(idx): i64 {
 
     var mtype = thing_type(idx);
     var tics = thing_tics(idx);
+    var players = 0;                                    # one of the player's own
+    if (mtype == TTYPE_ROCKET_MISSILE || mtype == TTYPE_BFG_BALL) { players = 1; }
     if (tics <= 0) {
-        if (mtype == TTYPE_ROCKET_MISSILE) { thing_missile_explode(idx); }
+        if (players == 1) { thing_missile_explode(idx); }
         else { thing_fireball_out(idx); }
         return 0;
     }
@@ -1939,7 +2038,7 @@ fn thing_missile_tick(idx): i64 {
     var ny = thing_y(idx) + vy;
 
     # Monster fireball (0.33.1): its own flight rules.
-    if (mtype != TTYPE_ROCKET_MISSILE) {
+    if (players == 0) {
         var owner = thing_aux(idx);
         # Player hit: direct damage, no splash.
         var pd = fixed_approx_dist(player_x - nx, player_y - ny);
@@ -1976,33 +2075,39 @@ fn thing_missile_tick(idx): i64 {
         return 0;
     }
 
-    # Wall? Detonate in place.
-    if (player_check_position(nx, ny) == 0) {
-        thing_missile_explode(idx);
-        return 0;
-    }
-
-    # Direct hit on a shootable thing along the step?
+    # A body in the way, the nearest to where it flies from? Not through a wall: what
+    # stands behind one can be within reach of the next step.
+    var hit = 0 - 1;
+    var hit_d = 0;
     for (var i = 0; i < thing_count; i += 1) {
-        if (i == idx) { continue; }
         var tf = thing_flags(i);
-        if ((tf & TF_ACTIVE) == 0) { continue; }
-        if ((tf & TF_SHOOTABLE) == 0) { continue; }
-        var hd = fixed_approx_dist(thing_x(i) - nx, thing_y(i) - ny);
-        if (hd < thing_radius(i) + (16 << 16)) {
-            thing_set_x(idx, nx);
-            thing_set_y(idx, ny);
-            # v0.35.6 (P-8): the thing a rocket HITS takes vanilla's impact roll,
-            # (1..8) x 20, on top of the 128 splash — it took the splash alone, so
-            # the E1M8 barons needed about twice as many rockets.
-            thing_damage(i, (p_random() % 8 + 1) * 20);
-            thing_missile_explode(idx);
-            return 0;
+        if (i != idx && (tf & TF_ACTIVE) != 0 && (tf & TF_SHOOTABLE) != 0) {
+            if (fixed_approx_dist(thing_x(i) - nx, thing_y(i) - ny) < thing_radius(i) + thing_radius(idx)) {
+                var from = fixed_approx_dist(thing_x(i) - thing_x(idx), thing_y(i) - thing_y(idx));
+                if (hit < 0 || from < hit_d) {
+                    if (thing_check_sight(thing_x(idx), thing_y(idx), thing_x(i), thing_y(i)) == 1) {
+                        hit = i;
+                        hit_d = from;
+                    }
+                }
+            }
         }
     }
-
-    thing_set_x(idx, nx);
-    thing_set_y(idx, ny);
+    # Where it does not fit it goes off where it is, and not inside the wall.
+    var fits = missile_fits(nx, ny, thing_z(idx), thing_radius(idx), thing_height(idx));
+    if (fits == 1) {
+        thing_set_x(idx, nx);
+        thing_set_y(idx, ny);
+    }
+    if (hit >= 0) {
+        # v0.35.6 (P-8): the thing a rocket HITS takes vanilla's impact roll,
+        # (1..8) x 20, on top of the 128 splash — it took the splash alone, so
+        # the E1M8 barons needed about twice as many rockets. The BFG's: x 100.
+        var roll = 20;
+        if (mtype == TTYPE_BFG_BALL) { roll = 100; }
+        thing_damage(hit, (p_random() % 8 + 1) * roll);
+    }
+    if (hit >= 0 || fits == 0) { thing_missile_explode(idx); }
     return 0;
 }
 

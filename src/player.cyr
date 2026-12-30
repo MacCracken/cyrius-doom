@@ -45,6 +45,8 @@ var player_armor = 0;
 var player_armor_class = 0;
 var player_weapon = 1;
 var player_weapons = 0;
+# The weapon to take once the shot in progress is over, 0 = none (player_select_weapon).
+var player_weapon_next = 0;
 var player_ammo_bullets = 50;
 var player_ammo_shells = 0;
 var player_ammo_rockets = 0;
@@ -58,6 +60,8 @@ var player_keys = 0;
 #   player_radsuit_tics — tics left on the radiation suit (DMG-1).
 var player_freeze_tics = 0;
 var player_radsuit_tics = 0;
+
+enum BfgConst { BFG_CELLS = 40; }     # what one shot takes
 
 enum PowerConst {
     TELEPORT_FREEZE_TICS = 18;
@@ -89,6 +93,10 @@ fn player_spawn_at_start(): i64 {
     player_angle = player_start_angle();
     player_freeze_tics = 0;
     player_radsuit_tics = 0;
+    # A weapon chosen during the last shot of the level before is in hand by now. load_map
+    # draws player_weapon after this, and a pistol start sets it anew.
+    if (player_weapon_next != 0) { player_weapon = player_weapon_next; }
+    player_weapon_next = 0;
 
     # Find the floor height at player start
     var sector = player_find_sector();
@@ -450,7 +458,8 @@ fn player_take_damage(dmg): i64 {
 # Ammo consumption
 # ================================================================
 # Returns the player's ammo count for current weapon. -1 = no ammo needed.
-# 1=fist, 2=pistol, 3=shotgun, 4=chaingun, 5=rocket, 6=chainsaw, 7=plasma
+# 1=fist, 2=pistol, 3=shotgun, 4=chaingun, 5=rocket, 6=chainsaw, 7=plasma, 8=BFG
+# (The number KEYS are vanilla's and not these: see weapon_for_key.)
 fn player_current_ammo(): i64 {
     switch (player_weapon) {
         case 1: { return -1; }
@@ -460,8 +469,23 @@ fn player_current_ammo(): i64 {
         case 5: { return player_ammo_rockets; }
         case 6: { return -1; }
         case 7: { return player_ammo_cells; }
+        case 8: { return player_ammo_cells; }
     }
     return 0;
+}
+
+# v0.37.4 (P-13, G-11) — the weapon that number key `k` asks for, the vanilla way: 1 is the
+# chainsaw where the player has it and the fist where not, 6 the plasma gun, 7 the BFG. The
+# keys used to be the weapon numbers above, so the chainsaw sat on 6 and lit the plasma
+# gun's number on the status bar, and no key took the BFG.
+fn weapon_for_key(k): i64 {
+    if (k == 1) {
+        if ((player_weapons & (1 << 6)) != 0) { return 6; }
+        return 1;
+    }
+    if (k == 6) { return 7; }
+    if (k == 7) { return 8; }
+    return k;
 }
 
 # Try to fire: check ammo, deduct if available. Returns 1 if ok, 0 if empty.
@@ -492,6 +516,11 @@ fn player_try_fire(): i64 {
         case 7: {
             if (player_ammo_cells <= 0) { return 0; }
             player_ammo_cells -= 1;
+            return 1;
+        }
+        case 8: {
+            if (player_ammo_cells < BFG_CELLS) { return 0; }
+            player_ammo_cells -= BFG_CELLS;
             return 1;
         }
     }
@@ -572,6 +601,10 @@ fn player_hitscan(): i64 {
     # Rocket launcher: a real travelling projectile with splash (review #9).
     if (player_weapon == 5) {
         thing_spawn_missile(player_x, player_y, player_angle);
+        return 0;
+    }
+    if (player_weapon == 8) {
+        thing_spawn_bfg_ball(player_x, player_y, player_angle);
         return 0;
     }
 
@@ -695,22 +728,13 @@ fn player_tick(): i64 {
     # start of the move.
     if (player_x != old_px || player_y != old_py) { doors_walk_trigger(old_px, old_py, player_x, player_y); }
 
-    # Weapon switching (number keys 1-7). Deferred while a fire animation is in
-    # flight (weapon_fire_frame != 0): render_set_weapon resets weapon_fire_frame
-    # AND weapon_fire_timer to 0, which would re-open the fire gate below and let a
-    # mid-refire weapon-tap collapse the rocket/shotgun cadence from ~20/18 ticks to
-    # ~3 (audit G-1). The switch takes effect once the animation returns to frame 0.
-    if (input_weapon > 0 && weapon_fire_frame == 0) {
-        if (input_weapon <= 7) {
-            var wmask = 1 << input_weapon;
-            if ((player_weapons & wmask) != 0) {
-                if (input_weapon != player_weapon) {
-                    player_weapon = input_weapon;
-                    render_set_weapon(player_weapon);
-                }
-            }
-        }
+    # Weapon switching (number keys 1-7). A choice made during a shot waits for its
+    # end (player_select_weapon), as one that a pickup makes does.
+    if (input_weapon > 0 && input_weapon <= 7) {
+        var wkey = weapon_for_key(input_weapon);
+        if ((player_weapons & (1 << wkey)) != 0) { player_select_weapon(wkey); }
     }
+    if (player_weapon_next != 0 && weapon_fire_frame == 0) { player_select_weapon(player_weapon_next); }
 
     # Fire weapon. The shot (ammo + hitscan + sound) is gated on the weapon
     # being READY (weapon_fire_frame == 0), so it happens once per animation
@@ -734,10 +758,11 @@ fn player_tick(): i64 {
             if (player_weapon == 4) { sound_pistol(); audio_play_name("DSPISTOL"); }
             if (player_weapon == 5) { sound_explode(); audio_play_name("DSRLAUNC"); }
             if (player_weapon == 7) { sound_plasma(); audio_play_name("DSPLASMA"); }
+            if (player_weapon == 8) { sound_plasma(); audio_play_name("DSBFG"); }
             weapon_dry_latch = 0;
         } else {
             # Out of ammo: click once per trigger pull (edge), then switch hint.
-            if (weapon_dry_latch == 0) { sound_weapon_dry(); weapon_dry_latch = 1; }
+            if (weapon_dry_latch == 0) { sound_weapon_dry(); audio_play_name("DSNOWAY"); weapon_dry_latch = 1; }
         }
     }
     if (input_fire() == 0) { weapon_dry_latch = 0; }

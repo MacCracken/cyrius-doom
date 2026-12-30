@@ -81,6 +81,7 @@ fn sprite_build_lookup(): i64 {
     sprite_add_lookup(12, "PLAY");
     # Rocket-in-flight (synthetic projectile type, see things.cyr MissileConst).
     sprite_add_lookup(TTYPE_ROCKET_MISSILE, "MISL");
+    sprite_add_lookup(TTYPE_BFG_BALL, "BFS1");       # registered only, as the gun is
     # Monster fireballs (0.33.1 ranged attacks). Baron balls (BAL7) are not
     # in the shareware WAD, so barons stay melee-only.
     sprite_add_lookup(TTYPE_IMP_FIREBALL, "BAL1");

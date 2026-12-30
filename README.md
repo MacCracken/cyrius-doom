@@ -6,15 +6,15 @@
 
 A playable DOOM engine implemented from documented specs in Cyrius — the sovereign systems language bootstrapped from a 29KB seed. Reads standard DOOM1.WAD shareware files. Full gameplay loop: shoot monsters, collect keys, open doors, die and respawn, transition between all 9 maps of Episode 1.
 
-## Status — v0.37.3
+## Status — v0.37.4
 
 - **The episode plays start to finish**: a scripted run drives the real game loop through a pty at the default
   skill, from E1M1 to the E1M8 finale, carrying its inventory map to map ([`scripts/playthrough/`](scripts/playthrough/))
-- **23 modules**, ~13,800 lines of Cyrius
-- **438 KB** static ELF (**305 KB** with dead-code elimination), no external dependencies; also builds for AGNOS
+- **23 modules**, ~14,100 lines of Cyrius
+- **446 KB** static ELF (**313 KB** with dead-code elimination), no external dependencies; also builds for AGNOS
 - **All 9 shareware maps** (E1M1–E1M9), in a window on Wayland and on AGNOS's desktop, [aethersafha](https://github.com/MacCracken/aethersafha), or on the whole screen without a desktop
 - **Under 0.5 ms per frame** with E1M1's monsters spawned, against a 28.6 ms tick
-- **Tested**: 598 assertions without a WAD, 745 in the main suite with one, 8 fuzzers, security audits in [`docs/audit/`](docs/audit/)
+- **Tested**: 760 assertions without a WAD, 896 in the main suite with one, 8 fuzzers, security audits in [`docs/audit/`](docs/audit/)
 - Built on the **Cyrius** toolchain pinned in `cyrius.cyml` (live numbers: [`docs/development/state.md`](docs/development/state.md))
 
 ### Features
@@ -51,7 +51,7 @@ cyrius build src/main.cyr build/doom
 ./build/doom wad/DOOM1.WAD --ppm
 ./build/doom wad/DOOM1.WAD --ppm-menu
 
-# Scripted playthrough, E1M1 -> E1M8 finale (Python 3, stdlib only; a few minutes)
+# Scripted playthrough, E1M1 -> E1M8 finale (Python 3, stdlib only; 12 to 25 minutes)
 python3 scripts/playthrough/playthrough.py build/doom wad/DOOM1.WAD
 ```
 
@@ -63,8 +63,9 @@ A/D           — strafe
 Left/Right    — turn (camera)
 Up/Down       — move forward/back
 F             — fire
-E / Space     — use (open doors)
-1-7           — weapon select
+E / Space     — use (doors, switches; again to turn a moving door round)
+1-7           — weapon select: 1 fist or chainsaw, 2 pistol, 3 shotgun,
+                4 chaingun, 5 rocket launcher, 6 plasma gun, 7 BFG
 R             — run
 TAB           — automap
 Q / ESC       — quit

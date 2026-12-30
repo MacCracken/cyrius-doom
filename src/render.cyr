@@ -162,7 +162,7 @@ fn render_set_weapon(weapon_id): i64 {
     # the muzzle-flash family + flash-frame count.
     # weapon_fire_ticks * (weapon_fire_max-1) ~= refire period (the shot is
     # gated on the animation returning to frame 0), so tune cadence here:
-    # 1=fist, 2=pistol, 3=shotgun, 4=chaingun, 5=rocket, 6=chainsaw, 7=plasma
+    # 1=fist, 2=pistol, 3=shotgun, 4=chaingun, 5=rocket, 6=chainsaw, 7=plasma, 8=BFG
     # weapon_flash_max == 0 => no flash (fist/chainsaw are melee).
     weapon_fire_ticks = 2;
     weapon_flash_max = 0;
@@ -183,6 +183,8 @@ fn render_set_weapon(weapon_id): i64 {
         case 6: { memcpy(weapon_prefix, "SAWG", 4); weapon_fire_max = 4; weapon_fire_ticks = 2; }
         case 7: { memcpy(weapon_prefix, "PLSG", 4); weapon_fire_max = 2; weapon_fire_ticks = 2;
             memcpy(weapon_flash_prefix, "PLSF", 4); weapon_flash_max = 1; }
+        case 8: { memcpy(weapon_prefix, "BFGG", 4); weapon_fire_max = 2; weapon_fire_ticks = 40;
+            memcpy(weapon_flash_prefix, "BFGF", 4); weapon_flash_max = 1; }
         default: { memcpy(weapon_prefix, "PISG", 4); weapon_fire_max = 5; weapon_fire_ticks = 3;
             memcpy(weapon_flash_prefix, "PISF", 4); weapon_flash_max = 1; }
     }

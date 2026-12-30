@@ -151,6 +151,30 @@ fn main(): i64 {
     assert_eq(t_at(0, 0), 0, "with black around it");
     assert_eq(t_at(20, 50), load32(pal_xrgb + 4 * load8(screen_buf)), "and the game in the middle");
 
+    test_group("window: a screen that stands still (WF-7)");
+    # The death screen, the tally and the finale draw once and wait.
+    framebuf_refresh();
+    assert_eq(t_frames(), 0, "nothing is sent while nothing changes");
+    t_says(setu_configure(SID, 700, 450, 0));
+    t_flags();
+    framebuf_refresh();
+    assert_eq(t_frames(), 1, "a new size, and the frame is there again");
+    assert_eq(T_W, 700, "at that size");
+    assert_eq(T_H, 450, "in both directions");
+    assert_eq(t_at(30, 25), load32(pal_xrgb + 4 * load8(screen_buf)), "with the same picture");
+    framebuf_refresh();
+    assert_eq(t_frames(), 0, "once");
+    # The desktop had both pictures when the frame was drawn.
+    var px_was = load64(fb_win + _CW_PIXELS);
+    store64(fb_win + _CW_PIXELS, 0);
+    framebuf_flip();
+    assert_eq(t_frames(), 0, "a frame that could not be drawn");
+    framebuf_refresh();
+    assert_eq(t_frames(), 0, "waits for as long as that is so");
+    store64(fb_win + _CW_PIXELS, px_was);
+    framebuf_refresh();
+    assert_eq(t_frames(), 1, "and is shown then");
+
     test_group("window: keys");
     t_says(setu_input_focus(SID, 1));
     t_key(U_W, 1);

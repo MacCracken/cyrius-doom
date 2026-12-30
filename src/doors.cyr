@@ -447,6 +447,28 @@ fn door_start(sector_idx, open_state): i64 {
 }
 
 fn door_open(sector_idx): i64 { return door_start(sector_idx, DS_OPENING); }
+
+# v0.37.4 (U-5) — a push on a DR door (1 / 26 / 27 / 28 / 117). One that is already moving
+# turns round: closing goes back up, opening or waiting starts down at once. It was
+# ignored, so a door could not be shut on what is behind it, nor caught as it closed.
+# A door that some tag opened for good, or a lift in the same sector, is left alone.
+# ⚠ One push must be one call (input_use_pressed), or a held key works the door every tic.
+fn door_push(sector_idx): i64 {
+    var idx = door_find_sector(sector_idx);
+    if (idx < 0) { return door_open(sector_idx); }
+    var st = door_state(idx);
+    if (st == DS_CLOSING) {
+        door_set_state(idx, DS_OPENING);
+        sound_door_open();
+        audio_play_name("DSDOROPN");
+        return 1;
+    }
+    if (st == DS_OPENING || st == DS_OPEN) {
+        door_set_state(idx, DS_CLOSING);
+        return 1;
+    }
+    return 0;
+}
 fn door_open_stay(sector_idx): i64 { return door_start(sector_idx, DS_OPENING_STAY); }
 
 # Activate a lift (lower floor, wait, raise). Repeatable — the thinker frees
@@ -521,7 +543,7 @@ fn lift_activate(sector_idx): i64 {
 # Shift the thing height down to raw rather than scaling the gap up, so the
 # comparison stays in the same units the rest of this file uses.
 fn door_thing_blocks(sec, ceil_next): i64 {
-    var tfloor = load64(map_sectors + sec * MAP_SECTOR_SIZE);
+    var tfloor = map_sector_floorh(sec);
     var tgap = ceil_next - tfloor;
     for (var ti = 0; ti < thing_count; ti += 1) {
         var tfl = thing_flags(ti);
@@ -529,6 +551,42 @@ fn door_thing_blocks(sec, ceil_next): i64 {
             if ((tfl & TF_SOLID) != 0) {
                 if (thing_sector(ti) == sec) {
                     if (tgap < (thing_height(ti) >>> 16)) { return 1; }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+# v0.37.4 (U-12) — would a body of `height` at (x, y) standing on `z` be caught by the
+# door when its ceiling comes down to `ceil_next`? It stands on the higher of its own
+# floor and the door's. The body is in 16.16, the door's two heights in raw map units.
+fn door_body_caught(li, x, y, z, height, floor, ceil_next): i64 {
+    if (fixed_to_int(z) > floor) { floor = fixed_to_int(z); }
+    if (ceil_next - floor >= fixed_to_int(height)) { return 0; }
+    # The radius every mover collides with (move_check_position), not the thing's own: a
+    # 20-unit monster may stand 16 units from a shut door, and must not hold it open there.
+    return map_line_in_box(li, x, y, PLAYER_RADIUS);
+}
+
+# v0.37.4 (U-12) — is the player or a solid thing standing ACROSS an edge of `sec`, with its
+# middle outside, where the door would come down on it? door_thing_blocks and the player's
+# own test ask for the middle only, so a door closed through a body half in the doorway.
+fn door_edge_blocks(sec, ceil_next): i64 {
+    var floor = map_sector_floorh(sec);
+    # Nothing is taller than what is left above the floor: no need to look at the lines.
+    if (ceil_next - floor >= 128) { return 0; }
+    for (var i = 0; i < map_num_linedefs; i += 1) {
+        if (map_line_other_sector(i, sec) >= 0) {
+            if (door_body_caught(i, player_x, player_y, player_z, PLAYER_HEIGHT << 16, floor, ceil_next) == 1) {
+                return 1;
+            }
+            for (var t = 0; t < thing_count; t += 1) {
+                var fl = thing_flags(t);
+                if ((fl & TF_ACTIVE) != 0 && (fl & TF_SOLID) != 0) {
+                    if (door_body_caught(i, thing_x(t), thing_y(t), thing_z(t), thing_height(t), floor, ceil_next) == 1) {
+                        return 1;
+                    }
                 }
             }
         }
@@ -630,6 +688,7 @@ fn doors_tick(): i64 {
             # monster invalidates its own entry every move, so the descents land
             # exactly when things are moving.
             if (pblocked == 0) { pblocked = door_thing_blocks(sec, h - DOOR_SPEED); }
+            if (pblocked == 0) { pblocked = door_edge_blocks(sec, h - DOOR_SPEED); }
             if (pblocked == 1) {
                 door_set_state(i, DS_OPENING);
             } else {
@@ -836,10 +895,10 @@ fn doors_use(): i64 {
     # (audit G-2). DR keyed: 26=blue 27=yellow 28=red. D1 keyed open-stay: 32=blue
     # 33=red 34=yellow (note the DR/D1 colour orders differ — vanilla).
     if (door_sec >= 0) {
-        if (special == 1)   { door_open(door_sec); }                                                          # DR
-        if (special == 26)  { if ((player_keys & KEY_CARD_BLUE)   != 0) { door_open(door_sec); } }            # DR blue
-        if (special == 27)  { if ((player_keys & KEY_CARD_YELLOW) != 0) { door_open(door_sec); } }            # DR yellow
-        if (special == 28)  { if ((player_keys & KEY_CARD_RED)    != 0) { door_open(door_sec); } }            # DR red
+        if (special == 1)   { door_push(door_sec); }                                                          # DR
+        if (special == 26)  { if ((player_keys & KEY_CARD_BLUE)   != 0) { door_push(door_sec); } }            # DR blue
+        if (special == 27)  { if ((player_keys & KEY_CARD_YELLOW) != 0) { door_push(door_sec); } }            # DR yellow
+        if (special == 28)  { if ((player_keys & KEY_CARD_RED)    != 0) { door_push(door_sec); } }            # DR red
         # D1 (once) doors mark the line used INLINE — for the keyed ones only when
         # the key is present, so a keyless attempt stays retriable (item 3) — and,
         # v0.35.6 (U-13), only when the door actually STARTED: with every thinker
@@ -848,7 +907,7 @@ fn doors_use(): i64 {
         if (special == 32)  { if ((player_keys & KEY_CARD_BLUE)   != 0) { if (door_open_stay(door_sec) == 1) { door_mark_used(best_line); } } }   # D1 blue
         if (special == 33)  { if ((player_keys & KEY_CARD_RED)    != 0) { if (door_open_stay(door_sec) == 1) { door_mark_used(best_line); } } }   # D1 red
         if (special == 34)  { if ((player_keys & KEY_CARD_YELLOW) != 0) { if (door_open_stay(door_sec) == 1) { door_mark_used(best_line); } } }   # D1 yellow
-        if (special == 117) { door_open(door_sec); }                                                          # DR blazing (repeatable)
+        if (special == 117) { door_push(door_sec); }                                                          # DR blazing (repeatable)
         if (special == 118) { if (door_open_stay(door_sec) == 1) { door_mark_used(best_line); } }             # D1 blazing open-stay
     }
 
@@ -1179,7 +1238,8 @@ fn teleport_monster(idx, tag): i64 {
 
 # Monster `idx` just stepped (ox,oy)->(nx,ny): take any teleport line it crossed
 # (39 / 97 / 125 / 126). Called at the end of chase_try_walk. 1 = teleported.
-# The door and lift lines monsters may also walk (4 / 10 / 88) are v0.37.3.
+# The door and lift lines monsters may also walk (4 / 10 / 88) are not in yet: roadmap,
+# Interactables II.
 fn monster_cross_teleports(idx, ox, oy, nx, ny): i64 {
     for (var k = 0; k < tele_line_count; k += 1) {
         var li = load64(tele_lines + k * 8);

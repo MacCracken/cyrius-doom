@@ -53,6 +53,9 @@ var present_mode = 0;
 var lockstep_on = 0;
 # The window (cylander), 0 while there is none.
 var fb_win = 0;
+# 1 when the window does not show the last frame as it should: the desktop still had both pictures when that was
+# drawn, or the window has another size since.
+var fb_due = 0;
 
 # Real panel geometry (filled by framebuf_init via ioctl).
 var fb_xres   = 0;
@@ -168,6 +171,12 @@ fn framebuf_init(): i64 {
         fb_fd = -1;
         return 0;
     }
+    if (framebuf_format_ok(fb_bpp) == 0) {
+        sakshi_warn("framebuffer is not 16, 24 or 32 bits a pixel - not used", 55);
+        file_close(fb_fd);
+        fb_fd = -1;
+        return 0;
+    }
 
     # Largest integer scale that fits both axes (>= 1).
     var sx = fb_xres / SCREEN_WIDTH;
@@ -192,6 +201,13 @@ fn framebuf_panel_fits(xres, yres): i64 {
     if (xres < SCREEN_WIDTH) { return 0; }
     if (yres < SCREEN_HEIGHT) { return 0; }
     return 1;
+}
+
+# 1 for a pixel size framebuf_blit can write (F-R5). An 8-bit panel wants palette indexes and
+# a 15-bit one another split of the 16; both got 4-byte pixels a byte apart before v0.37.4.
+fn framebuf_format_ok(bpp): i64 {
+    if (bpp == 16 || bpp == 24 || bpp == 32) { return 1; }
+    return 0;
 }
 
 # OP-10: palette -> XRGB8888 lookup table. All three present paths (fb0, agnos
@@ -310,12 +326,23 @@ fn framebuf_blit(): i64 {
                     store8(dx + 1, (p16 >> 8) & 0xFF);
                     dx += 2;
                 }
-            } else {
-                # 32bpp XRGB8888, little-endian byte order B,G,R,X (OP-10 LUT).
+            }
+            if (fb_bpp == 24) {
+                # B, G, R and nothing else: a 4-byte store here ran one byte past the row,
+                # and in the last one past fb_buf when the picture fills the panel (F-R5).
+                for (var rx = 0; rx < fb_scale; rx += 1) {
+                    store8(dx, b);
+                    store8(dx + 1, g);
+                    store8(dx + 2, r);
+                    dx += 3;
+                }
+            }
+            if (fb_bpp == 32) {
+                # XRGB8888, little-endian byte order B,G,R,X (OP-10 LUT).
                 var p32 = load32(pal_xrgb + load8(src_row + sx) * 4);
                 for (var rx = 0; rx < fb_scale; rx += 1) {
                     store32(dx, p32);
-                    dx += bpp_bytes;
+                    dx += 4;
                 }
             }
         }
@@ -398,9 +425,17 @@ fn framebuf_blit_window(dst, w, h): i64 {
 
 fn framebuf_present_window(): i64 {
     var dst = cyl_pixels(fb_win);
-    if (dst == 0) { return 0; }                  # the desktop still has both pictures: this frame is not shown
+    if (dst == 0) { fb_due = 1; return 0; }      # the desktop still has both pictures: this frame is not shown
+    fb_due = 0;
     framebuf_blit_window(dst, cyl_width(fb_win), cyl_height(fb_win));
     return cyl_present(fb_win);                  # below 0 when the desktop is gone: input_poll_window hears of it too
+}
+
+# v0.37.4 (WF-7) — for a screen that is drawn once and then waits (death, the tally, the finale): show it again when the
+# window lost it. Once per tic, after input_poll. The game and the menu draw every tic and need no such call.
+fn framebuf_refresh(): i64 {
+    if (fb_win != 0 && fb_due == 1) { framebuf_present_window(); }
+    return 0;
 }
 
 #io

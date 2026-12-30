@@ -246,7 +246,7 @@ fn wad_read_lump(lump_index): i64 {
     memset(wad_lump_buf, 0, size);
     var n = wad_pread(wad_lump_buf, offset, size);
     if (n < 0) { return 0; }
-    if (n != size) { sakshi_warn("partial lump read", 18); }
+    if (n != size) { sakshi_warn("partial lump read", 17); }
     return wad_lump_buf;
 }
 
@@ -288,7 +288,7 @@ fn wad_read_lump_r(lump_index): i64 {
     memset(wad_lump_buf, 0, size);
     var n = wad_pread(wad_lump_buf, offset, size);
     if (n < 0) { return Err(WadIoFailed); }
-    if (n != size) { sakshi_warn("partial lump read", 18); }
+    if (n != size) { sakshi_warn("partial lump read", 17); }
     return Ok(wad_lump_buf);
 }
 

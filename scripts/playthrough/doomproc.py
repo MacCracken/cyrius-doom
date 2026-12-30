@@ -73,6 +73,7 @@ class Doom:
         self.floor = None
         self.ceil = None
         self.map_gen = -1
+        self.fault = None           # what the engine did that it must never do
         self.state = self._record()
 
     def _record(self):
@@ -95,7 +96,12 @@ class Doom:
             os.write(self.master, data)
         except OSError:
             return None
-        self.state = self._record()
+        old, self.state = self.state, self._record()
+        # W-6: a dead player has no tic of their own, whatever keys are down.
+        if old is not None and self.state is not None and old.screen == 0 and old.health <= 0:
+            was, now = (old.x, old.y, old.angle), (self.state.x, self.state.y, self.state.angle)
+            if self.state.screen != 2 or was != now:
+                self.fault = 'a dead player acted: %s -> %s on screen %s' % (was, now, self.state.screen_name)
         return self.state
 
     def attach_map(self, m):

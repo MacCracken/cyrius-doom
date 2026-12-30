@@ -38,7 +38,7 @@ the pty in raw mode itself), so input, the game loop, collisions, doors,
 switches, walk lines, teleports, the intermission and the finale are all the
 shipped code paths. The harness answers one tick at a time, so a run is
 deterministic and faster than real time: 250–400 tics a second with the bot
-planning (the 35 Hz game runs 7–11× real time), so the whole episode takes minutes.
+planning (the 35 Hz game runs 7–11× real time), so the whole episode takes 12 to 25 minutes.
 
 The record (format in `src/lockstep.cyr`) carries the player (position, angle,
 health, armour, weapons, ammo, keys, sector), the level counters, which screen
@@ -53,8 +53,8 @@ a raise-and-change floor clears its nukage).
 |---|---|
 | `doomproc.py` | Spawns doom on a pty with the record pipe on fd 3; `step(keys)` returns the next state. |
 | `wadmap.py` | The map's geometry from the WAD, BSP point-in-sector with the engine's side rule, PNG overviews. |
-| `nav.py` | An 8-unit occupancy grid judged by the engine's collision rules (radius, 24-unit step, 56-unit headroom, free drops, the drop-off escape rule), on live heights. A* plus string-pulling. Manual doors the bot can open count as open; a lift counts as both ends of its travel; pits and one-way drops the goal cannot be reached from are forbidden, with a margin on their rim. |
-| `bot.py` | Follows the route, steers, opens doors from their front, calls and rides lifts, fights (sticky target, barrel-aware, dodges projectiles, falls back to cover the shooters cannot see when hurt, saws demons and anything weak up close), detours for weapons, health, armour and ammo it can come back from, and, when there is no path, runs the trigger search below. Items are touched, not stood on: a key on a ledge (E1M7's blue) is taken from the floor beside it, within the engine's 36-unit reach. |
+| `nav.py` | An 8-unit occupancy grid judged by the engine's collision rules (radius, 24-unit step, 56-unit headroom, free drops, the drop-off escape rule), on live heights. A* plus string-pulling. Manual doors the bot can open count as open; a lift counts as both ends of its travel; pits and one-way drops the goal cannot be reached from are forbidden, with a margin on their rim. A teleporter is closed to every plan that does not mean to take it. |
+| `bot.py` | Follows the route, steers, opens doors from their front, calls and rides lifts, fights (sticky target, barrel-aware, dodges projectiles, falls back to cover the shooters cannot see when hurt, waits there for the hunter to come round the corner, and fights it out after a few retreats, saws demons and anything weak up close), detours for weapons, health, armour and ammo it can come back from, and, when there is no path, runs the trigger search below. Items are touched, not stood on: a key on a ledge (E1M7's blue) is taken from the floor beside it, within the engine's 36-unit reach. |
 | `autoroute.py` | Drafts a route: the triggers a map's exit depends on, in order. |
 | `routes/E1Mx.route` | The per-map routes, drafted by `autoroute.py`, then proved and, where needed, pinned with waypoints. |
 
@@ -77,7 +77,7 @@ needs as sub-steps. That is how it gets out of a room a door closed behind it
   use, AI, collision) changes it, so the run is a gate to re-run, not a
   recording to replay.
 - Ammo is tighter than in vanilla: monster drops and the backpack are not in
-  the engine yet (roadmap v0.37.4), so the map's own ammo is all there is. The
+  the engine yet (roadmap, Items II), so the map's own ammo is all there is. The
   bot conserves it (the chainsaw for melee monsters, bullets for zombiemen,
   shells for what needs them) and walks further for ammo when low.
 - Linux tty input only. Wayland, AGNOS and the menu's own key handling are not

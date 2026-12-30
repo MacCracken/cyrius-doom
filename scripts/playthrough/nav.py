@@ -89,6 +89,22 @@ class Nav:
                     lo = m.lowest_neighbor_floor(sct)
                     hi = m.sectors[sct]['floor']
                     self.lifts.setdefault(sct, (lo, hi, []))[2].append(ln['i'])
+        # The cells behind teleport lines (39 / 97), and those a stride from one: who
+        # walks there is somewhere else the next tic. Closed to every plan but one that
+        # means to cross such a line (tele_open). E1M5's star stands on the straight way
+        # from the lift to the exit and sent the bot back to the start of its lap.
+        self.tele = set()
+        self.tele_open = False
+        pads = set(ln['back'] for ln in m.lines if ln['special'] in (39, 97) and ln['back'] >= 0)
+        self.tele.update(k for k in range(n) if self.sec[k] in pads)
+        for ln in m.lines:
+            if ln['special'] not in (39, 97):
+                continue
+            a = m.line_xy(ln['i'])
+            for j in range(int((min(a[1], a[3]) - 16 - self.oy) / cell), int((max(a[1], a[3]) + 16 - self.oy) / cell) + 1):
+                for i in range(int((min(a[0], a[2]) - 16 - self.ox) / cell), int((max(a[0], a[2]) + 16 - self.ox) / cell) + 1):
+                    if 0 <= i < self.nx and 0 <= j < self.ny and seg_dist(*self.center(j * self.nx + i), *a) < 14:
+                        self.tele.add(j * self.nx + i)
         self.ranges = {}
         self.blocked = set()
         self.danger = set()
@@ -193,7 +209,7 @@ class Nav:
         [(x, y, radius)] (barrels; monsters move and are left to the bot).
         `learned`: [(x, y, radius)] spots the player was stopped at in play,
         which the grid thinks clear — blocked, without a barrel's blast zone."""
-        self.blocked = set()
+        self.blocked = set() if self.tele_open else set(self.tele)
         self.danger = set()
         self.near_obst = set()
         self.obst = list(obstacles)
