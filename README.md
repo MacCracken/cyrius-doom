@@ -6,7 +6,7 @@
 
 A playable DOOM engine implemented from documented specs in Cyrius — the sovereign systems language bootstrapped from a 29KB seed. Reads standard DOOM1.WAD shareware files. Full gameplay loop: shoot monsters, collect keys, open doors, die and respawn, transition between all 9 maps of Episode 1.
 
-## Status — v0.37.4
+## Status — v0.37.5
 
 - **The episode plays start to finish**: a scripted run drives the real game loop through a pty at the default
   skill, from E1M1 to the E1M8 finale, carrying its inventory map to map ([`scripts/playthrough/`](scripts/playthrough/))

@@ -22,7 +22,7 @@ include "src/wad.cyr"
 # cylander — the window, on Wayland and on AGNOS's desktop, aethersafha, with the two it calls: setu, aethersafha's
 # protocol, and takhti, its clipboard. Before framebuf.cyr and input.cyr, which are its two users. Vendored like vani,
 # to keep their own dependencies off doom's tree. Refresh: copy each one's dist/ file at its tag, byte for byte,
-# setu and takhti at the tags cylander's cyrius.cyml names. (Provenance: cylander 0.2.1, setu 0.10.0, takhti 0.1.0.)
+# setu and takhti at the tags cylander's cyrius.cyml names. (Provenance: cylander 0.4.1, setu 0.13.0, takhti 0.1.0.)
 include "vendor/setu.cyr"
 include "vendor/takhti.cyr"
 include "vendor/cylander.cyr"
@@ -165,7 +165,7 @@ fn doom_main(): i64 {
     # non-identity arena top (0x3FC00000); no warm-up needed.
     alloc_init();
     args_init();
-    sakshi_info("cyrius-doom v0.37.4", 19);
+    sakshi_info("cyrius-doom v0.37.5", 19);
 
     # WAD path: argv[1] on Linux. On agnos, agnsh `run /bin/doom` passes no argv
     # beyond the path, so default to /DOOM1.WAD (staged on the ext2 root).

@@ -17,7 +17,7 @@ behaviour, fidelity and checks, and it is planned like this:
 
 | Release | Kind | What |
 |---|---|---|
-| [**v0.37.5**](#v0375--housekeeping) | patch | Housekeeping: typed texture errors, the present path under `--lockstep`, captures that see animations |
+| [**v0.37.6**](#v0376--housekeeping) | patch | Housekeeping: typed texture errors, the present path under `--lockstep`, captures that see animations |
 | [**v0.38.0**](#v0380--interactables-ii) | minor | Interactables II: the remaining line specials, monsters that use doors, switch textures and sounds |
 | [**v0.39.0**](#v0390--items-ii) | minor | Items II: backpack, the last three powerups, monster drops, messages and flashes |
 | [**v0.40.0**](#v0400--combat-ii) | minor | Combat II: vertical aim, infighting, weapon change when empty, explosion, gib and flash frames |
@@ -38,7 +38,7 @@ expected then. A run that no longer reaches the finale is a regression, of the e
 
 ---
 
-## v0.37.5 — Housekeeping
+## v0.37.6 — Housekeeping
 
 No change that a player sees. Gate: every capture and `--ai-probe` line identical.
 
@@ -160,7 +160,7 @@ percussion of v0.42.0. The largest gain in sound that is left, and a large modul
 | In the AGNOS initrd | ✅ |
 | Runs on X11 | **v0.45.0** |
 
-To do at the tag: the playthrough at Hurt Me Plenty on **each** backend (needs v0.37.5's present path); the closeout pass of
+To do at the tag: the playthrough at Hurt Me Plenty on **each** backend (needs v0.37.6's present path); the closeout pass of
 `CLAUDE.md`; and VERSION, `cyrius.cyml`, CHANGELOG, `state.md`, `completed-phases.md` and the tag in agreement.
 
 ---
@@ -224,7 +224,7 @@ The CHANGELOG, the audits and older documents keep the numbers they were written
 | Interactables II | 0.35.10 / .11, 0.37.1, .2, .3, .4 | its bugs shipped in **v0.37.4**, the rest is **v0.38.0** |
 | Items II | 0.35.12, 0.37.2, .3, .4, .5 | **v0.39.0** |
 | Combat cosmetics | 0.35.13, 0.37.3, .4, .5, .6 | RK-1 and G-11 shipped in **v0.37.4**, the rest is **v0.40.0** |
-| Audio and music fidelity | 0.35.14, 0.37.4, .5, .6, .7 | AUDIO-6 and -7 shipped in **v0.37.4**, the music is **v0.42.0**, typed texture errors **v0.37.5** |
+| Audio and music fidelity | 0.35.14, 0.37.4, .5, .6, .7 | AUDIO-6 and -7 shipped in **v0.37.4**, the music is **v0.42.0**, typed texture errors **v0.37.6** |
 | Lighting and plane parity | 0.35.15, 0.37.5, .6, .7, .8 | **v0.41.0** |
 | Engine-invariant audit | 0.35.16, 0.37.6, .7, .8, .9 | G-13 and most of the audit leftovers shipped in **v0.37.4**, the rest is **v0.41.1** |
 | Desktop present polish | 0.35.17, 0.37.7, .8, .9, .10 | WF-7 shipped in **v0.37.4**, the rest is **v0.43.0** |

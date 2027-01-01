@@ -8,6 +8,7 @@ Each entry: one row, headline only. For the full changelog see [`CHANGELOG.md`](
 
 | Version | Shipped | Milestone |
 |---------|---------|-----------|
+| v0.37.5 | 2026-12-31 | **The window while it is resized**: setu 0.13.0 and cylander 0.4.1, vendored. On AGNOS the window keeps its content at every step of a dragged edge. The game has not changed. |
 | v0.37.4 | 2026-12-30 | **The open bugs.** Every bug on the roadmap, and three found on the way: monsters hunt until the end (AI-1), their bullets stop at the first body (P-15), kills count when made (P-16); the rocket flies on its own radius and height (RK-1 / P-17), the number keys are vanilla's (P-13), the BFG fires (G-11), no pickup cuts a shot short; one push of the use key is one use (U-10) and turns a moving door round (U-5), no door closes on half a body (U-12), no tic for the dead (W-6); still screens survive a resize (WF-7), 24-bit panels (F-R5), no beep beside a sound card (AUDIO-6), G-13. 760 WAD-free / 896 full, mutation 46/46, captures identical. The roadmap reorganized: features are minors, repairs are patches. |
 | v0.37.3 | 2026-12-30 | **The program for AGNOS in the release**, `doom-agnos`, and `SHA256SUMS` for both programs. The game has not changed. |
 | v0.37.2 | 2026-12-29 | **The window from cylander, and DOOM as a window on AGNOS's desktop.** DOOM's own Wayland client and setu backend are gone; one window for both desktops, first proven on aethersafha in QEMU on a plain kernel. A tap shorter than a tick counts, and a closed window ends the game from every menu screen. |

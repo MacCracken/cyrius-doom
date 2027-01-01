@@ -36,7 +36,7 @@ stdlib = ["string", "alloc", "fmt", "vec", "str", "io", "args", "syscalls", "chr
 #  still a plain i64.)
 
 # cylander — the window, on Wayland and on the AGNOS desktop, with setu and takhti, which
-# it calls. Vendored the same way (`vendor/cylander.cyr` 0.2.1, `vendor/setu.cyr` 0.10.0,
+# it calls. Vendored the same way (`vendor/cylander.cyr` 0.4.1, `vendor/setu.cyr` 0.13.0,
 # `vendor/takhti.cyr` 0.1.0), so their needs (chrono among them) are in the list above.
 
 # Test programs only: `cyrius deps` puts these in lib/ and locks them, a build of

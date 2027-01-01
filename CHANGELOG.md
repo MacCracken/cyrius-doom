@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.5] - 2026-12-31 — the window while it is resized
+
+The game has not changed.
+
+### Fixed
+
+- **On AGNOS the window keeps its content while it is resized.** It could be empty for a frame at any step of a dragged edge.
+- DOOM tells aethersafha that it is done when it ends, so that it is not taken for a crash on Linux either.
+
+### Changed
+
+- **setu 0.10.0 → 0.13.0 and cylander 0.2.1 → 0.4.1**, both vendored and byte-identical to their tags. No other source moved but the banner.
+- The housekeeping that was planned as v0.37.5 is v0.37.6.
+
 ## [0.37.4] - 2026-12-30 — the open bugs
 
 Every open bug on the roadmap is fixed, and the roadmap is in order again. Monsters no longer lose interest, so the game
